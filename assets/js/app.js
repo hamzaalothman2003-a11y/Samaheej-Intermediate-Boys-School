@@ -15,6 +15,7 @@ const { esc, fmtTime, fmtDay, fmtDayShort, arNum } = U;
 export const VERSION = '1.0.0';
 export const AUTHOR = 'حمزة محمد بشير نظير';
 
+document.documentElement.lang = 'ar'; document.documentElement.dir = 'rtl';
 const cfg = window.SCHOOL_CONFIG || {};
 let store;
 const S = { me: null, settings: null, profiles: [], byId: new Map(), day: null, covDay: null, ttTeacher: null, month: null, needs: new Map() };
