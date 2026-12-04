@@ -1,0 +1,352 @@
+-- =====================================================================
+--  نظام مدرسة سماهيج الابتدائية الإعدادية للبنين
+--  Samaheej Primary-Intermediate School for Boys — Staff System
+--
+--  المؤلف / Author : حمزة محمد بشير نظير (Hamza Mohammed Basheer Nazeer)
+--  GitHub          : hamzaalothman2003-a11y
+--  الملف           : supabase/schema.sql — قاعدة البيانات والصلاحيات
+--  الترخيص         : MIT © 2026 حمزة محمد بشير نظير
+--
+--  يُشغَّل هذا الملف مرة واحدة في Supabase → SQL Editor.
+--  آمن لإعادة التشغيل (يستخدم if not exists / or replace).
+-- =====================================================================
+
+-- ---------- الأنواع ----------
+do $$ begin
+  create type user_role as enum ('teacher','deputy','principal','admin');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type account_status as enum ('pending','active','disabled');
+exception when duplicate_object then null; end $$;
+
+-- ---------- الحسابات ----------
+create table if not exists public.profiles (
+  id          uuid primary key references auth.users(id) on delete cascade,
+  full_name   text not null check (char_length(full_name) between 3 and 80),
+  username    text not null unique check (username ~ '^[a-z0-9_.]{3,30}$'),
+  subject     text default '',
+  role        user_role not null default 'teacher',
+  status      account_status not null default 'pending',
+  created_at  timestamptz not null default now()
+);
+
+-- ---------- الإعدادات (صف واحد) ----------
+create table if not exists public.settings (
+  id                 int primary key default 1 check (id = 1),
+  school_name        text not null default 'مدرسة سماهيج الابتدائية الإعدادية للبنين',
+  checkin_opens      time not null default '05:30',
+  checkin_deadline   time not null default '07:00',
+  require_gate_code  boolean not null default false,
+  term_start         date not null default '2026-09-01',
+  max_cover_per_day  int not null default 2 check (max_cover_per_day between 1 and 7),
+  periods            jsonb not null default '[
+    {"n":1,"from":"07:15","to":"08:00"},
+    {"n":2,"from":"08:00","to":"08:45"},
+    {"n":3,"from":"08:45","to":"09:30"},
+    {"n":4,"from":"10:00","to":"10:45"},
+    {"n":5,"from":"10:45","to":"11:30"},
+    {"n":6,"from":"11:45","to":"12:35"},
+    {"n":7,"from":"12:35","to":"13:15"}]'::jsonb,
+  updated_at         timestamptz not null default now()
+);
+insert into public.settings (id) values (1) on conflict do nothing;
+
+-- رمز البوابة: لا يقرؤه إلا الإدارة، حتى لا يسجل أحد حضوره من بيته
+create table if not exists public.gate (
+  id          int primary key default 1 check (id = 1),
+  code        text not null default upper(substr(md5(random()::text), 1, 6)),
+  rotated_at  timestamptz not null default now()
+);
+insert into public.gate (id) values (1) on conflict do nothing;
+
+-- ---------- الحضور ----------
+create table if not exists public.attendance (
+  id             bigint generated always as identity primary key,
+  teacher_id     uuid not null references public.profiles(id) on delete cascade,
+  day            date not null,
+  status         text not null check (status in ('present','late','absent')),
+  checked_in_at  timestamptz,
+  note           text default '',
+  recorded_by    uuid references public.profiles(id),
+  unique (teacher_id, day)
+);
+
+-- غياب مُبلّغ عنه مسبقًا (مرض، إجازة، مهمة رسمية)
+create table if not exists public.absences (
+  id          bigint generated always as identity primary key,
+  teacher_id  uuid not null references public.profiles(id) on delete cascade,
+  from_day    date not null,
+  to_day      date not null,
+  kind        text not null check (kind in ('sick','leave','official','other')),
+  note        text default '',
+  lesson_plan text default '',
+  created_at  timestamptz not null default now(),
+  check (to_day >= from_day)
+);
+
+-- ---------- الجدول المدرسي ----------
+-- weekday: 0 الأحد … 4 الخميس ، period: 1 … 7
+create table if not exists public.timetable (
+  id          bigint generated always as identity primary key,
+  teacher_id  uuid not null references public.profiles(id) on delete cascade,
+  weekday     int not null check (weekday between 0 and 4),
+  period      int not null check (period between 1 and 7),
+  class_name  text not null default '',
+  subject     text not null default '',
+  unique (teacher_id, weekday, period)
+);
+
+-- ---------- تأمين الحصص ----------
+create table if not exists public.coverage (
+  id                  bigint generated always as identity primary key,
+  day                 date not null,
+  period              int not null check (period between 1 and 7),
+  class_name          text not null default '',
+  subject             text not null default '',
+  absent_teacher_id   uuid not null references public.profiles(id) on delete cascade,
+  covering_teacher_id uuid references public.profiles(id) on delete set null,
+  status              text not null default 'assigned'
+                      check (status in ('assigned','accepted','declined')),
+  decline_reason      text default '',
+  reason              text default '',
+  plan                text default '',
+  assigned_by         uuid references public.profiles(id),
+  created_at          timestamptz not null default now(),
+  responded_at        timestamptz
+);
+create index if not exists coverage_day_idx on public.coverage(day);
+alter table public.coverage add column if not exists plan text default '';
+
+-- ---------- الاستئذان ----------
+create table if not exists public.leave_requests (
+  id            bigint generated always as identity primary key,
+  teacher_id    uuid not null references public.profiles(id) on delete cascade,
+  day           date not null,
+  from_time     time not null,
+  to_time       time not null,
+  reason        text not null check (char_length(reason) between 3 and 300),
+  status        text not null default 'pending'
+                check (status in ('pending','approved','rejected')),
+  decided_by    uuid references public.profiles(id),
+  decided_at    timestamptz,
+  decision_note text default '',
+  created_at    timestamptz not null default now(),
+  check (to_time > from_time)
+);
+
+-- =====================================================================
+--  دوال مساعدة
+-- =====================================================================
+create or replace function public.bh_today() returns date
+language sql stable as $$ select (now() at time zone 'Asia/Bahrain')::date $$;
+
+create or replace function public.is_active() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from profiles where id = auth.uid() and status = 'active')
+$$;
+
+create or replace function public.is_manager() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from profiles
+                 where id = auth.uid() and status = 'active'
+                   and role in ('deputy','principal','admin'))
+$$;
+
+create or replace function public.is_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from profiles
+                 where id = auth.uid() and status = 'active' and role = 'admin')
+$$;
+
+-- إنشاء الملف الشخصي تلقائيًا عند التسجيل. أول حساب في النظام يصبح "مدير النظام".
+create or replace function public.handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare first boolean;
+begin
+  select not exists (select 1 from profiles) into first;
+  insert into profiles (id, full_name, username, subject, role, status)
+  values (new.id,
+          coalesce(new.raw_user_meta_data->>'full_name', 'بدون اسم'),
+          lower(coalesce(new.raw_user_meta_data->>'username', split_part(new.email,'@',1))),
+          coalesce(new.raw_user_meta_data->>'subject', ''),
+          case when first then 'admin'::user_role else 'teacher'::user_role end,
+          case when first then 'active'::account_status else 'pending'::account_status end);
+  return new;
+end $$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- المعلم يعدّل اسمه ومادته فقط؛ الدور والحالة للإدارة
+create or replace function public.guard_profile() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_manager() then
+    new.role := old.role; new.status := old.status; new.username := old.username;
+  elsif not is_admin() and (new.role = 'admin' or old.role = 'admin') and new.role <> old.role then
+    raise exception 'تغيير صلاحية مدير النظام لمدير النظام فقط';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists guard_profile on public.profiles;
+create trigger guard_profile before update on public.profiles
+  for each row execute function public.guard_profile();
+
+-- تسجيل الحضور: الوقت من الخادم (توقيت البحرين) ولا يمكن تزويره
+create or replace function public.check_in(p_code text default null)
+returns public.attendance
+language plpgsql security definer set search_path = public as $$
+declare s settings; g gate; now_bh timestamp; rec attendance;
+begin
+  if not is_active() then raise exception 'الحساب غير مفعّل'; end if;
+  select * into s from settings where id = 1;
+  select * into g from gate where id = 1;
+  now_bh := now() at time zone 'Asia/Bahrain';
+  if extract(dow from now_bh) not between 0 and 4 then
+    raise exception 'لا يوجد دوام اليوم';
+  end if;
+  if now_bh::time < s.checkin_opens then
+    raise exception 'التسجيل يبدأ الساعة %', to_char(s.checkin_opens, 'HH24:MI');
+  end if;
+  if s.require_gate_code and upper(coalesce(p_code,'')) <> g.code then
+    raise exception 'رمز البوابة غير صحيح. امسح الرمز عند بوابة المدرسة';
+  end if;
+  insert into attendance (teacher_id, day, status, checked_in_at, recorded_by)
+  values (auth.uid(), now_bh::date,
+          case when now_bh::time <= s.checkin_deadline then 'present' else 'late' end,
+          now(), auth.uid())
+  on conflict (teacher_id, day) do nothing
+  returning * into rec;
+  if rec.id is null then
+    select * into rec from attendance where teacher_id = auth.uid() and day = now_bh::date;
+  end if;
+  return rec;
+end $$;
+
+-- رد المعلم على التأمين: قبول أو اعتذار مع سبب
+create or replace function public.respond_coverage(p_id bigint, p_accept boolean, p_reason text default '')
+returns public.coverage
+language plpgsql security definer set search_path = public as $$
+declare rec coverage;
+begin
+  if not p_accept and char_length(coalesce(p_reason,'')) < 3 then
+    raise exception 'اكتب سبب الاعتذار';
+  end if;
+  update coverage
+     set status = case when p_accept then 'accepted' else 'declined' end,
+         decline_reason = case when p_accept then '' else p_reason end,
+         responded_at = now()
+   where id = p_id and covering_teacher_id = auth.uid() and status = 'assigned'
+  returning * into rec;
+  if rec.id is null then raise exception 'لا يمكن الرد على هذا التأمين'; end if;
+  return rec;
+end $$;
+
+create or replace function public.get_gate_code() returns text
+language plpgsql security definer set search_path = public as $$
+declare c text;
+begin
+  if not is_manager() then raise exception 'للإدارة فقط'; end if;
+  select code into c from gate where id = 1; return c;
+end $$;
+
+create or replace function public.rotate_gate_code() returns text
+language plpgsql security definer set search_path = public as $$
+declare c text;
+begin
+  if not is_manager() then raise exception 'للإدارة فقط'; end if;
+  update gate set code = upper(substr(md5(random()::text || clock_timestamp()::text), 1, 6)),
+                  rotated_at = now() where id = 1 returning code into c;
+  return c;
+end $$;
+
+-- تعيين كلمة مرور جديدة لمعلم نسي كلمة مروره (للإدارة)
+create extension if not exists pgcrypto with schema extensions;
+create or replace function public.admin_set_password(p_user uuid, p_password text) returns void
+language plpgsql security definer set search_path = public, extensions, auth as $$
+begin
+  if not is_manager() then raise exception 'للإدارة فقط'; end if;
+  if char_length(coalesce(p_password,'')) < 8 then raise exception 'كلمة المرور ٨ أحرف على الأقل'; end if;
+  if exists (select 1 from profiles where id = p_user and role = 'admin') and not is_admin() then
+    raise exception 'كلمة مرور مدير النظام يغيّرها بنفسه';
+  end if;
+  update auth.users set encrypted_password = extensions.crypt(p_password, extensions.gen_salt('bf')),
+                        updated_at = now()
+   where id = p_user;
+end $$;
+
+-- =====================================================================
+--  صلاحيات الصفوف (Row Level Security)
+-- =====================================================================
+alter table public.profiles       enable row level security;
+alter table public.settings       enable row level security;
+alter table public.gate           enable row level security;
+alter table public.attendance     enable row level security;
+alter table public.absences       enable row level security;
+alter table public.timetable      enable row level security;
+alter table public.coverage       enable row level security;
+alter table public.leave_requests enable row level security;
+
+-- إعادة إنشاء السياسات بأمان
+do $$ declare r record; begin
+  for r in select policyname, tablename from pg_policies where schemaname = 'public' loop
+    execute format('drop policy %I on public.%I', r.policyname, r.tablename);
+  end loop;
+end $$;
+
+-- الحسابات: كل معلم مفعّل يرى أسماء زملائه (لعدالة التأمين)، ويرى حسابه دائمًا
+create policy profiles_read on public.profiles for select
+  using (id = auth.uid() or is_active());
+create policy profiles_update_self on public.profiles for update
+  using (id = auth.uid()) with check (id = auth.uid());
+create policy profiles_update_mgr on public.profiles for update
+  using (is_manager()) with check (is_manager());
+create policy profiles_delete_admin on public.profiles for delete using (is_admin());
+
+-- الإعدادات: قراءة للجميع المفعّلين، تعديل لمدير النظام
+create policy settings_read on public.settings for select using (is_active());
+create policy settings_write on public.settings for update using (is_admin()) with check (is_admin());
+
+-- البوابة: لا قراءة مباشرة لأحد (عبر الدوال فقط)
+
+-- الحضور: المعلم يرى حضوره، والإدارة ترى الكل وتعدّل
+create policy att_read on public.attendance for select
+  using (teacher_id = auth.uid() or is_manager());
+create policy att_mgr_ins on public.attendance for insert with check (is_manager());
+create policy att_mgr_upd on public.attendance for update using (is_manager()) with check (is_manager());
+create policy att_mgr_del on public.attendance for delete using (is_manager());
+
+-- الغياب المسبق
+create policy abs_read on public.absences for select
+  using (teacher_id = auth.uid() or is_manager());
+create policy abs_ins on public.absences for insert
+  with check ((teacher_id = auth.uid() and is_active()) or is_manager());
+create policy abs_del on public.absences for delete
+  using ((teacher_id = auth.uid() and from_day > bh_today()) or is_manager());
+
+-- الجدول: يقرؤه الجميع، تعدّله الإدارة
+create policy tt_read on public.timetable for select using (is_active());
+create policy tt_write on public.timetable for all using (is_manager()) with check (is_manager());
+
+-- التأمين: شفاف للجميع، تكتبه الإدارة، والمعلم يرد عبر respond_coverage
+create policy cov_read on public.coverage for select using (is_active());
+create policy cov_write on public.coverage for all using (is_manager()) with check (is_manager());
+
+-- الاستئذان
+create policy lv_read on public.leave_requests for select
+  using (teacher_id = auth.uid() or is_manager());
+create policy lv_ins on public.leave_requests for insert
+  with check (teacher_id = auth.uid() and is_active() and status = 'pending');
+create policy lv_del on public.leave_requests for delete
+  using (teacher_id = auth.uid() and status = 'pending');
+create policy lv_decide on public.leave_requests for update
+  using (is_manager()) with check (is_manager());
+
+grant execute on function public.check_in(text)                      to authenticated;
+grant execute on function public.respond_coverage(bigint,boolean,text) to authenticated;
+grant execute on function public.get_gate_code()                      to authenticated;
+grant execute on function public.rotate_gate_code()                   to authenticated;
+grant execute on function public.admin_set_password(uuid,text)        to authenticated;
