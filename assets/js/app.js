@@ -234,7 +234,7 @@ function vLogin() {
         <div class="stack-y">
           <div><label for="su-n">الاسم الكامل</label><input id="su-n" name="full_name" required minlength="3" maxlength="80" autocomplete="name"></div>
           <div><label for="su-u">اسم المستخدم</label><input id="su-u" name="username" required pattern="[a-zA-Z0-9_.]{3,30}" dir="ltr" autocapitalize="none" spellcheck="false" autocomplete="username"><p class="hint">بالأحرف الإنجليزية، مثل: ali.hasan</p></div>
-          <div><label for="su-s">المادة</label><input id="su-s" name="subject" placeholder="مثل: الرياضيات"></div>
+          <div><label for="su-s">المادة</label><input id="su-s" name="subject" list="subjects" placeholder="اختر مادتك" autocomplete="off">${U.subjectList()}</div>
           <div><label for="su-p">كلمة المرور</label><input id="su-p" name="password" type="password" required minlength="8" autocomplete="new-password" dir="ltr"><p class="hint">٨ أحرف على الأقل</p></div>
           <button class="btn primary" type="submit" style="width:100%">إنشاء الحساب</button>
           <p class="hint">يُفعَّل الحساب بعد موافقة إدارة المدرسة.</p>
@@ -714,8 +714,8 @@ async function vTimetables() {
       <div id="asc-preview" style="margin-top:12px"></div>
     </section>
     <section class="card"><h2>استيراد الجداول دفعة واحدة (نص)</h2>
-      <p class="small muted">الصق سطرًا لكل حصة بهذا الشكل (مفصولة بفواصل): <b>اسم المستخدم، اليوم، الحصة، الصف، المادة</b>. اليوم رقم من ١ (الأحد) إلى ٥ (الخميس) أو اسمه. يمكن نسخها من Excel. الاستيراد يستبدل جداول المعلمين الموجودين في الملف فقط.</p>
-      <form data-form="tt-import"><textarea name="csv" dir="ltr" rows="6" placeholder="hamza,الأحد,1,6ب3,اللغة العربية&#10;hamza,1,2,6ب4,اللغة العربية"></textarea>
+      <p class="small muted">الصق سطرًا لكل حصة بهذا الشكل (مفصولة بفواصل): <b>المعلم، اليوم، الحصة، الصف، المادة</b>. المعلم يُكتب باسم المستخدم أو بالاسم الكامل كما في جدول المدرسة. اليوم رقم من ١ (الأحد) إلى ٥ (الخميس) أو اسمه. يمكن نسخها من Excel. الاستيراد يستبدل جداول المعلمين الموجودين في الملف فقط.</p>
+      <form data-form="tt-import"><textarea name="csv" dir="ltr" rows="6" placeholder="hamza,الأحد,1,6ب3,اللغة العربية&#10;حمزة محمد بشير نظير,1,2,6ب4,اللغة العربية"></textarea>
       <button class="btn" type="submit" style="margin-top:8px">استيراد</button><p class="err"></p></form></section>
   </div>`;
 }
@@ -766,11 +766,11 @@ FORM['tt-import'] = async (f, d) => {
   const rows = [], bad = [];
   d.csv.split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach((line, i) => {
     const [u, day, p, cls, subj = ''] = line.split(/[,\t؛;]/).map(x => x.trim());
-    const tid = byUser.get((u || '').toLowerCase()), wd = dayIdx(day || ''), n = +p;
+    const tid = byUser.get((u || '').toLowerCase()) || (/[\u0600-\u06FF]/.test(u || '') ? matchProfile(u, S.profiles)?.id : null), wd = dayIdx(day || ''), n = +p;
     if (!tid || wd < 0 || !(n >= 1 && n <= 7) || !cls) { bad.push(i + 1); return; }
     rows.push({ teacher_id: tid, weekday: wd, period: n, class_name: cls, subject: subj });
   });
-  if (bad.length) throw new Error(`أسطر غير صحيحة: ${bad.slice(0, 10).join('، ')}. تأكد من اسم المستخدم واليوم والحصة`);
+  if (bad.length) throw new Error(`أسطر غير صحيحة: ${bad.slice(0, 10).join('، ')}. تأكد من اسم المعلم (وأن حسابه موجود) واليوم والحصة`);
   if (!rows.length) throw new Error('لا توجد بيانات');
   const uniq = new Map(rows.map(r => [`${r.teacher_id}|${r.weekday}|${r.period}`, r]));
   const ids = [...new Set(rows.map(r => r.teacher_id))];
@@ -949,7 +949,7 @@ function vAccount() {
     <div class="grid g2">
       <section class="card"><h2>بياناتي</h2><form data-form="profile"><div class="stack-y">
         <div><label for="ac-n">الاسم الكامل</label><input id="ac-n" name="full_name" value="${esc(S.me.full_name)}" required minlength="3" maxlength="80"></div>
-        <div><label for="ac-s">المادة</label><input id="ac-s" name="subject" value="${esc(S.me.subject || '')}"></div>
+        <div><label for="ac-s">المادة</label><input id="ac-s" name="subject" list="subjects" autocomplete="off" value="${esc(S.me.subject || '')}">${U.subjectList()}</div>
         <button class="btn primary" type="submit">حفظ</button><p class="err"></p></div></form></section>
       <section class="card"><h2>تغيير كلمة المرور</h2><form data-form="password"><div class="stack-y">
         <div><label for="ac-p">كلمة المرور الجديدة</label><input id="ac-p" type="password" name="pw" required minlength="8" autocomplete="new-password" dir="ltr"></div>

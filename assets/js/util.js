@@ -5,6 +5,10 @@
  */
 
 export const TZ = 'Asia/Bahrain';
+/** مواد المدرسة كما في جدولها العام، لتوحيد كتابتها (التأمين يفضّل معلم المادة نفسها) */
+export const SUBJECTS = ['التربية الإسلامية', 'اللغة العربية', 'اللغة الإنجليزية', 'الرياضيات', 'العلوم', 'الاجتماعيات', 'الرياضة', 'المجالات العملية'];
+const subjectList = () => `<datalist id="subjects">${SUBJECTS.map(s => `<option value="${s}">`).join('')}</datalist>`;
+export { subjectList };
 export const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 export const ROLE_LABEL = { teacher: 'معلم', deputy: 'مدير مساعد', principal: 'مدير المدرسة', admin: 'مدير النظام' };
 export const STATUS_LABEL = { pending: 'بانتظار الموافقة', active: 'مفعّل', disabled: 'موقوف' };
