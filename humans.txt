@@ -1,0 +1,17 @@
+/* TEAM */
+  الفكرة والتصميم والبرمجة: حمزة محمد بشير نظير
+  Idea, design & development: Hamza Mohammed Basheer Nazeer
+  GitHub: hamzaalothman2003-a11y
+  From: سماهيج، محافظة المحرق، مملكة البحرين
+
+/* THANKS */
+  إدارة مدرسة سماهيج الابتدائية الإعدادية للبنين
+  مدير المدرسة: أ. أحمد زين
+  المدير المساعد: أ. حسام
+
+/* SITE */
+  Built: 2026-12
+  Language: العربية
+  Standards: HTML5, CSS3, JavaScript (ES Modules)
+  Components: Supabase (PostgreSQL), qrcode-generator
+  Software: built from scratch, no templates
