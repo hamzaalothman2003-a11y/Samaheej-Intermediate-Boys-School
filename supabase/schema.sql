@@ -59,6 +59,9 @@ create table if not exists public.gate (
   rotated_at  timestamptz not null default now()
 );
 insert into public.gate (id) values (1) on conflict do nothing;
+-- سر شاشة البوابة: منه يُشتق رمز يتغير كل دقيقة، فلا تنفع صورة قديمة للرمز
+alter table public.gate add column if not exists secret text not null default md5(random()::text || clock_timestamp()::text);
+alter table public.settings add column if not exists gate_live_only boolean not null default false;
 
 -- ---------- الحضور ----------
 create table if not exists public.attendance (
@@ -195,6 +198,10 @@ drop trigger if exists guard_profile on public.profiles;
 create trigger guard_profile before update on public.profiles
   for each row execute function public.guard_profile();
 
+-- رمز شاشة البوابة لنافذة زمنية مدتها دقيقة
+create or replace function public.gate_window_code(p_secret text, p_window bigint) returns text
+language sql immutable as $$ select upper(substr(md5(p_secret || ':' || p_window::text), 1, 6)) $$;
+
 -- تسجيل الحضور: الوقت من الخادم (توقيت البحرين) ولا يمكن تزويره
 create or replace function public.check_in(p_code text default null)
 returns public.attendance
@@ -211,7 +218,10 @@ begin
   if now_bh::time < s.checkin_opens then
     raise exception 'التسجيل يبدأ الساعة %', to_char(s.checkin_opens, 'HH24:MI');
   end if;
-  if s.require_gate_code and upper(coalesce(p_code,'')) <> g.code then
+  if s.require_gate_code and not (
+       (not s.gate_live_only and upper(coalesce(p_code,'')) = g.code)
+       or upper(coalesce(p_code,'')) in (gate_window_code(g.secret, floor(extract(epoch from now()) / 60)::bigint),
+                                         gate_window_code(g.secret, floor(extract(epoch from now()) / 60)::bigint - 1))) then
     raise exception 'رمز البوابة غير صحيح. امسح الرمز عند بوابة المدرسة';
   end if;
   insert into attendance (teacher_id, day, status, checked_in_at, recorded_by)
@@ -253,12 +263,24 @@ begin
   select code into c from gate where id = 1; return c;
 end $$;
 
+-- رمز الشاشة الحالي وموعد انتهائه (للإدارة فقط، تعرضه شاشة البوابة)
+create or replace function public.get_live_gate_code() returns json
+language plpgsql security definer set search_path = public as $$
+declare g gate; w bigint;
+begin
+  if not is_manager() then raise exception 'للإدارة فقط'; end if;
+  select * into g from gate where id = 1;
+  w := floor(extract(epoch from now()) / 60)::bigint;
+  return json_build_object('code', gate_window_code(g.secret, w), 'expires_at', to_timestamp((w + 1) * 60));
+end $$;
+
 create or replace function public.rotate_gate_code() returns text
 language plpgsql security definer set search_path = public as $$
 declare c text;
 begin
   if not is_manager() then raise exception 'للإدارة فقط'; end if;
   update gate set code = upper(substr(md5(random()::text || clock_timestamp()::text), 1, 6)),
+                  secret = md5(random()::text || clock_timestamp()::text),
                   rotated_at = now() where id = 1 returning code into c;
   return c;
 end $$;
@@ -349,4 +371,6 @@ grant execute on function public.check_in(text)                      to authenti
 grant execute on function public.respond_coverage(bigint,boolean,text) to authenticated;
 grant execute on function public.get_gate_code()                      to authenticated;
 grant execute on function public.rotate_gate_code()                   to authenticated;
+grant execute on function public.get_live_gate_code()                 to authenticated;
+revoke execute on function public.gate_window_code(text,bigint)       from public, anon, authenticated;
 grant execute on function public.admin_set_password(uuid,text)        to authenticated;

@@ -239,6 +239,17 @@ tr.me .bar i { background: var(--ink); }
 .qr svg, .qr img { width: 100%; height: auto; display: block; }
 .code { font-size: clamp(36px, 7vw, 56px); font-weight: 700; letter-spacing: .12em; font-variant-numeric: tabular-nums; direction: ltr; text-align: center; }
 
+/* ---------- شاشة البوابة ---------- */
+body.kiosk .top, body.kiosk .nav, body.kiosk .foot, body.kiosk #demo-bar { display: none; }
+body.kiosk main { padding: 0; }
+.kiosk-box { min-height: 100svh; display: grid; place-items: center; align-content: center; gap: 12px; text-align: center; padding: 24px 16px; background: var(--bg); }
+.kiosk-head { display: flex; align-items: center; gap: 12px; text-align: start; }
+.kiosk-head b { display: block; font-size: clamp(18px, 3vw, 26px); }
+.kiosk-head span { color: var(--muted); }
+.kiosk-qr { width: min(70vw, 52svh, 420px); max-width: none; }
+.kiosk-box .clock { font-size: 28px; }
+.kiosk-exit { margin-top: 8px; }
+
 /* ---------- عن النظام ---------- */
 .story { max-width: 760px; }
 .story h2 { margin-top: 28px; }

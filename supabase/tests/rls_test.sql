@@ -100,4 +100,17 @@ select admin_set_password('00000000-0000-0000-0000-000000000002', 'newpass123');
 reset role;
 do $$ begin assert (select encrypted_password is not null from auth.users where email='ali@samaheej.local'), 'password set'; end $$;
 
+-- شاشة البوابة: المعلم لا يقرأ الرمز المتغير، والمدير المساعد يقرؤه
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000002');
+do $$ begin
+  begin perform get_live_gate_code(); raise exception 'teacher read live code';
+  exception when others then if sqlerrm like '%teacher read%' then raise; end if; end;
+  begin perform gate_window_code('x', 1); raise exception 'teacher derived code';
+  exception when insufficient_privilege then null; end;
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000003');
+do $$ begin assert length(get_live_gate_code()->>'code') = 6, 'deputy reads live code'; end $$;
+reset role;
+
 select 'ALL RLS TESTS PASSED' as result;

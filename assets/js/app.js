@@ -10,9 +10,10 @@ import { createSupabaseStore } from './store-supabase.js';
 import { createDemoStore } from './store-demo.js';
 import * as U from './util.js';
 import { needsFor, candidates, autoPlan, tally, absentOn, leavePeriodsOn } from './fair.js';
+import { parseAsc, matchProfile } from './asc.js';
 
 const { esc, fmtTime, fmtDay, fmtDayShort, arNum } = U;
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 export const AUTHOR = 'حمزة محمد بشير نظير';
 
 document.documentElement.lang = 'ar'; document.documentElement.dir = 'rtl';
@@ -79,6 +80,7 @@ const ROUTES = {
   timetables: { t: 'الجداول', v: vTimetables, mgr: true },
   reports:    { t: 'التقارير', v: vReports, mgr: true },
   gate:       { t: 'رمز البوابة', v: vGate, mgr: true },
+  kiosk:      { t: 'شاشة البوابة', v: vKiosk, mgr: true },
   settings:   { t: 'الإعدادات', v: vSettings, admin: true },
   schedule:   { t: 'جدولي', v: vSchedule },
   leave:      { t: 'استئذان', v: vLeave },
@@ -97,6 +99,7 @@ function route() { return (location.hash.slice(1) || '').split('/')[0]; }
 let seq = 0;
 async function render(quiet = false) {
   seq++;
+  clearInterval(S.kioskTimer); document.body.classList.remove('kiosk');
   const r = route();
   if (r.startsWith('checkin-')) return gateLink(r.slice(8));
   const R = ROUTES[r];
@@ -705,13 +708,48 @@ async function vTimetables() {
       ${S.ttTeacher ? ttGrid(tt.filter(c => c.teacher_id === S.ttTeacher), { edit: true, teacherId: S.ttTeacher, mark: false }) : empty('لا يوجد معلمون مفعّلون')}
       <p class="hint">اضغط على أي خانة لإضافة حصة أو تعديلها.</p>
     </section>
-    <section class="card"><h2>استيراد الجداول دفعة واحدة</h2>
+    <section class="card"><h2>استيراد من برنامج aSc Timetables ${badge('b-ok', 'الأسرع')}</h2>
+      <p class="small muted">في برنامج aSc افتح جدول المدرسة، ثم <b>File ← Export ← aSc Timetables XML</b>، واختر الملف هنا. يطابق النظام كل معلم في الملف مع حسابه بالاسم، وتراجع المطابقة قبل الحفظ.</p>
+      <label for="asc-file">ملف XML</label><input id="asc-file" type="file" accept=".xml,text/xml,application/xml" data-live="asc-file" style="max-width:420px">
+      <div id="asc-preview" style="margin-top:12px"></div>
+    </section>
+    <section class="card"><h2>استيراد الجداول دفعة واحدة (نص)</h2>
       <p class="small muted">الصق سطرًا لكل حصة بهذا الشكل (مفصولة بفواصل): <b>اسم المستخدم، اليوم، الحصة، الصف، المادة</b>. اليوم رقم من ١ (الأحد) إلى ٥ (الخميس) أو اسمه. يمكن نسخها من Excel. الاستيراد يستبدل جداول المعلمين الموجودين في الملف فقط.</p>
       <form data-form="tt-import"><textarea name="csv" dir="ltr" rows="6" placeholder="hamza,الأحد,1,6ب3,اللغة العربية&#10;hamza,1,2,6ب4,اللغة العربية"></textarea>
       <button class="btn" type="submit" style="margin-top:8px">استيراد</button><p class="err"></p></form></section>
   </div>`;
 }
 LIVE['tt-sel'] = el => { S.ttTeacher = el.value; refresh(); };
+LIVE['asc-file'] = async el => {
+  const out = $('#asc-preview'), file = el.files?.[0];
+  if (!file || el.dataset.busy) return;
+  el.dataset.busy = '1';
+  try {
+    const { teachers, skipped } = parseAsc(await file.text(), { maxPeriod: S.settings.periods.length });
+    const accounts = S.profiles.filter(p => p.status === 'active').sort((a, b) => a.full_name.localeCompare(b.full_name, 'ar'));
+    S.asc = teachers.map(t => ({ ...t, match: matchProfile(t.name, accounts)?.id || '' }));
+    const matched = S.asc.filter(t => t.match).length;
+    out.innerHTML = `<p><b>${arNum(teachers.length)}</b> معلمًا في الملف، طابقت منهم <b>${arNum(matched)}</b> مع حساباتهم.${skipped ? ` <span class="muted small">(تجاهلت ${arNum(skipped)} حصة خارج أيام الدوام أو الحصص)</span>` : ''}</p>
+      <div class="scroll"><table class="stack"><thead><tr><th>المعلم في الملف</th><th>الحصص</th><th>الحساب في النظام</th></tr></thead><tbody>
+      ${S.asc.map((t, i) => `<tr><td data-l="في الملف"><b>${esc(t.name)}</b></td><td data-l="الحصص" class="num">${arNum(t.rows.length)}</td>
+        <td data-l="الحساب"><select data-asc="${i}" aria-label="حساب ${esc(t.name)}" style="min-width:200px"><option value="">لا تستورد</option>${accounts.map(p => `<option value="${esc(p.id)}" ${p.id === t.match ? 'selected' : ''}>${esc(p.full_name)}</option>`).join('')}</select></td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="hint">المعلم الذي ليس له حساب بعد: اطلب منه التسجيل، ثم أعد الاستيراد. الحفظ يستبدل جداول المعلمين المختارين فقط.</p>
+      <button class="btn primary" data-act="asc-save">حفظ الجداول</button>`;
+  } catch (e) { out.innerHTML = `<p class="err">${esc(U.errText(e))}</p>`; }
+  finally { delete el.dataset.busy; }
+};
+ACT['asc-save'] = async () => {
+  const picks = [...document.querySelectorAll('[data-asc]')].map(sel => ({ t: S.asc[+sel.dataset.asc], id: sel.value })).filter(x => x.id);
+  if (!picks.length) throw new Error('لم تختر أي حساب');
+  const dup = picks.map(x => x.id).filter((id, i, a) => a.indexOf(id) !== i);
+  if (dup.length) throw new Error(`اخترت نفس الحساب لأكثر من معلم: ${nameOf(dup[0])}`);
+  const rows = picks.flatMap(x => x.t.rows.map(r => ({ ...r, teacher_id: x.id })));
+  const ok = await ask({ title: 'حفظ الجداول', html: `<p>${arNum(rows.length)} حصة لـ ${arNum(picks.length)} معلمًا. ستُستبدل جداولهم الحالية.</p>`, ok: 'حفظ' });
+  if (!ok) return;
+  await store.replaceTimetable(picks.map(x => x.id), rows);
+  toast('تم استيراد الجداول'); refresh();
+};
 ACT['tt-cell'] = async el => {
   const tid = el.dataset.t, wd = +el.dataset.wd, p = +el.dataset.p;
   const cur = (await store.timetable()).find(c => c.teacher_id === tid && c.weekday === wd && c.period === p);
@@ -815,14 +853,22 @@ ACT.csv = () => {
 };
 
 /* ============================== رمز البوابة ============================== */
+const checkinUrl = code => `${location.origin}${location.pathname}#checkin-${code}`;
+function qrSvg(text) {
+  if (!window.qrcode) return '<p class="err">تعذر تحميل مولّد الرمز. اكتب الرمز يدويًا.</p>';
+  const q = window.qrcode(0, 'M'); q.addData(text); q.make();
+  return q.createSvgTag({ cellSize: 8, margin: 2, scalable: true });
+}
 async function vGate() {
   const code = await store.gateCode();
-  const url = `${location.origin}${location.pathname}#checkin-${code}`;
-  let qr = '<p class="err">تعذر تحميل مولّد الرمز. اكتب الرمز يدويًا.</p>';
-  if (window.qrcode) { const q = window.qrcode(0, 'M'); q.addData(url); q.make(); qr = q.createSvgTag({ cellSize: 8, margin: 2, scalable: true }); }
+  const qr = qrSvg(checkinUrl(code));
   return `<div class="wrap">
-    <div class="head no-print"><div><h1>رمز البوابة</h1><p>اطبع هذه الصفحة وعلّقها عند بوابة المدرسة. يمسحها المعلم بكاميرا جواله فيُسجَّل وصوله.</p></div>
-      <div class="row"><button class="btn primary" data-act="print">طباعة</button><button class="btn" data-act="gate-rotate">تغيير الرمز</button></div></div>
+    <section class="card no-print" style="margin-bottom:16px;border-color:var(--ok)"><h2>الطريقة الأقوى: شاشة عند البوابة ${badge('b-ok', 'موصى بها')}</h2>
+      <p>ضع جهازًا لوحيًا أو جوالًا قديمًا عند البوابة وافتح عليه شاشة البوابة. يتغير الرمز كل دقيقة، فلا تنفع صورة الرمز لمن يحاول تسجيل حضوره من البيت.</p>
+      <div class="row"><a class="btn primary" href="#kiosk">افتح شاشة البوابة</a><span class="small muted">${S.settings.gate_live_only ? 'مفعّل: لا يُقبل إلا رمز الشاشة.' : 'لقبول رمز الشاشة فقط، فعّل الخيار من الإعدادات.'}</span></div>
+    </section>
+    <div class="head no-print"><div><h2>الرمز المطبوع</h2><p>بديل بسيط: اطبع هذا الرمز وعلّقه عند البوابة. يمسحه المعلم بكاميرا جواله فيُسجَّل وصوله.</p></div>
+      <div class="row"><button class="btn" data-act="print">طباعة</button><button class="btn" data-act="gate-rotate">تغيير الرمز</button></div></div>
     <section class="card"><div class="gate">
       <div class="qr">${qr}</div>
       <div style="text-align:center"><h2 style="justify-content:center">سجّل وصولك</h2><p>امسح الرمز بكاميرا الجوال</p><p class="muted small">أو اكتب هذا الرمز في الصفحة الرئيسية:</p><div class="code">${esc(code)}</div>
@@ -831,6 +877,37 @@ async function vGate() {
     <p class="hint no-print">${S.settings.require_gate_code ? 'إلزام رمز البوابة مفعّل: لا يُقبل تسجيل وصول بدون هذا الرمز.' : 'إلزام رمز البوابة غير مفعّل الآن، فيستطيع المعلم تسجيل وصوله بدون الرمز. فعّله من الإعدادات بعد تعليق الرمز.'} إذا تسرّب الرمز، اضغط "تغيير الرمز" واطبع الجديد.</p>
   </div>`;
 }
+/* شاشة البوابة: رمز يتغير كل دقيقة، تُعرض على جهاز عند البوابة */
+async function vKiosk() {
+  document.body.classList.add('kiosk');
+  const paint = async () => {
+    const box = $('#kiosk'); if (!box) return;
+    try {
+      const { code, expires_at } = await store.liveGateCode();
+      S.kioskExp = new Date(expires_at).getTime();
+      $('#kiosk-qr').innerHTML = qrSvg(checkinUrl(code));
+      $('#kiosk-code').textContent = code;
+      $('#kiosk-err').textContent = '';
+    } catch (e) { $('#kiosk-err').textContent = U.errText(e); S.kioskExp = Date.now() + 10000; }
+  };
+  S.after = () => {
+    paint();
+    S.kioskTimer = setInterval(() => {
+      const left = Math.max(0, Math.ceil((S.kioskExp - Date.now()) / 1000));
+      const el = $('#kiosk-left'); if (el) el.textContent = `يتغير الرمز بعد ${arNum(left)} ثانية`;
+      if (Date.now() >= S.kioskExp) { S.kioskExp = Date.now() + 5000; paint(); }
+    }, 1000);
+  };
+  return `<div id="kiosk" class="kiosk-box">
+    <div class="kiosk-head"><img src="assets/img/emblem.svg" alt="" width="56" height="56"><div><b>${esc(S.settings.school_name)}</b><span>سجّل وصولك: امسح الرمز بكاميرا جوالك</span></div></div>
+    <div class="qr kiosk-qr" id="kiosk-qr"></div>
+    <div class="code" id="kiosk-code">······</div>
+    <p class="muted" id="kiosk-left"></p><p class="err" id="kiosk-err"></p>
+    <div class="clock" data-clock></div>
+    <a class="btn ghost sm kiosk-exit" href="#gate">خروج من شاشة البوابة</a>
+  </div>`;
+}
+
 ACT['gate-rotate'] = async () => { const r = await ask({ title: 'تغيير رمز البوابة؟', html: '<p>الرمز المطبوع حاليًا سيتوقف عن العمل، وتحتاج طباعة الجديد.</p>', ok: 'تغيير' }); if (!r) return; await store.rotateGate(); toast('تم تغيير الرمز'); refresh(); };
 
 /* ============================== الإعدادات ============================== */
@@ -844,6 +921,7 @@ async function vSettings() {
         <div><label for="st-t">بداية الفصل الدراسي</label><input id="st-t" type="date" name="term_start" value="${esc(s.term_start)}" required><p class="hint">تُحسب العدالة منه</p></div>
         <div><label for="st-m">أقصى تأمين للمعلم في اليوم</label><input id="st-m" type="number" name="max_cover_per_day" min="1" max="7" value="${esc(s.max_cover_per_day)}" required></div>
         <label class="check full"><input type="checkbox" name="require_gate_code" ${s.require_gate_code ? 'checked' : ''}> إلزام رمز البوابة عند تسجيل الوصول</label>
+        <label class="check full"><input type="checkbox" name="gate_live_only" ${s.gate_live_only ? 'checked' : ''}> قبول رمز شاشة البوابة المتغير فقط (لا يُقبل الرمز المطبوع)</label>
       </div></section>
       <section class="card"><h2>أوقات الحصص</h2><div class="scroll"><table><thead><tr><th>الحصة</th><th>من</th><th>إلى</th></tr></thead><tbody>
         ${s.periods.map(p => `<tr><td>${arNum(p.n)}</td><td><input type="time" name="pf${p.n}" value="${esc(p.from)}" required aria-label="بداية الحصة ${p.n}"></td><td><input type="time" name="pt${p.n}" value="${esc(p.to)}" required aria-label="نهاية الحصة ${p.n}"></td></tr>`).join('')}
@@ -860,7 +938,7 @@ FORM.settings = async (f, d) => {
     if (i && U.toMin(periods[i].from) < U.toMin(periods[i - 1].to)) throw new Error(`الحصة ${periods[i].n} تبدأ قبل نهاية التي قبلها`);
   }
   await store.saveSettings({ checkin_opens: d.checkin_opens, checkin_deadline: d.checkin_deadline, term_start: d.term_start,
-    max_cover_per_day: +d.max_cover_per_day, require_gate_code: !!d.require_gate_code, periods });
+    max_cover_per_day: +d.max_cover_per_day, require_gate_code: !!d.require_gate_code, gate_live_only: !!d.gate_live_only, periods });
   S.settings = await store.settings(); toast('حُفظت الإعدادات');
 };
 ACT['demo-reset'] = async () => { const r = await ask({ title: 'إعادة ضبط البيانات التجريبية؟', ok: 'إعادة الضبط' }); if (!r) return; store.reset(); location.hash = ''; location.reload(); };

@@ -100,6 +100,7 @@ export function createSupabaseStore(cfg) {
     },
 
     gateCode: async () => ok(await sb.rpc('get_gate_code')),
+    liveGateCode: async () => ok(await sb.rpc('get_live_gate_code')),
     rotateGate: async () => ok(await sb.rpc('rotate_gate_code'))
   };
 }

@@ -11,7 +11,7 @@ import { bhParts, isSchoolDay, nextSchoolDay, addDays, weekday, toMin, MANAGER_R
 const KEY = 'samaheej-demo-v1';
 const DEFAULT_SETTINGS = {
   school_name: 'مدرسة سماهيج الابتدائية الإعدادية للبنين',
-  checkin_opens: '05:30', checkin_deadline: '07:00', require_gate_code: false,
+  checkin_opens: '05:30', checkin_deadline: '07:00', require_gate_code: false, gate_live_only: false,
   term_start: '2026-09-01', max_cover_per_day: 2,
   periods: [
     { n: 1, from: '07:15', to: '08:00' }, { n: 2, from: '08:00', to: '08:45' }, { n: 3, from: '08:45', to: '09:30' },
@@ -26,6 +26,14 @@ function demoNow() {
   const day = nextSchoolDay(isSchoolDay(p.day) ? addDays(p.day, 1) : p.day);
   return { date: new Date(`${day}T06:52:00+03:00`), simulated: true };
 }
+
+/** رمز شاشة البوابة لنافذة دقيقة واحدة (نسخة مبسطة من دالة قاعدة البيانات) */
+function windowCode(secret, w) {
+  let h = 2166136261;
+  for (const ch of `${secret}:${w}`) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  return h.toString(36).toUpperCase().padStart(7, '0').slice(-6);
+}
+const windowNow = () => Math.floor(Date.now() / 60000);
 
 function rng(seed) { let s = seed; return () => (s = s * 16807 % 2147483647) / 2147483647; }
 
@@ -97,7 +105,7 @@ function seed() {
     { id: 1, teacher_id: 'u9', day: today, from_time: '11:45', to_time: '13:15', reason: 'مراجعة مستشفى السلمانية مع والدي', status: 'pending', decided_by: null, decided_at: null, decision_note: '', created_at: new Date().toISOString() },
     { id: 2, teacher_id: 'u12', day: addDays(today, -7), from_time: '12:35', to_time: '13:15', reason: 'إنجاز معاملة في الجوازات', status: 'approved', decided_by: 'u3', decided_at: new Date().toISOString(), decision_note: '', created_at: new Date().toISOString() }
   ];
-  return { profiles, timetable, coverage, attendance, absences, leaves, settings: DEFAULT_SETTINGS, gate: { code: 'SMJ482' }, session: null, seq: 1000 };
+  return { profiles, timetable, coverage, attendance, absences, leaves, settings: DEFAULT_SETTINGS, gate: { code: 'SMJ482', secret: Math.random().toString(36).slice(2) }, session: null, seq: 1000 };
 }
 
 export function createDemoStore() {
@@ -161,7 +169,9 @@ export function createDemoStore() {
       const u = active(), { day, time } = bhParts(demoNow().date), s = db.settings;
       if (weekday(day) > 4) fail('لا يوجد دوام اليوم');
       if (toMin(time) < toMin(s.checkin_opens)) fail('التسجيل يبدأ الساعة ' + s.checkin_opens);
-      if (s.require_gate_code && String(code || '').toUpperCase() !== db.gate.code) fail('رمز البوابة غير صحيح. امسح الرمز عند بوابة المدرسة');
+      const c = String(code || '').toUpperCase(), w = windowNow();
+      const okCode = (!s.gate_live_only && c === db.gate.code) || c === windowCode(db.gate.secret, w) || c === windowCode(db.gate.secret, w - 1);
+      if (s.require_gate_code && !okCode) fail('رمز البوابة غير صحيح. امسح الرمز عند بوابة المدرسة');
       let rec = db.attendance.find(a => a.teacher_id === u.id && a.day === day);
       if (!rec) {
         rec = { id: id(), teacher_id: u.id, day, status: toMin(time) <= toMin(s.checkin_deadline) ? 'present' : 'late',
@@ -249,6 +259,7 @@ export function createDemoStore() {
     },
 
     async gateCode() { mgr(); return db.gate.code; },
-    async rotateGate() { mgr(); db.gate.code = Math.random().toString(36).slice(2, 8).toUpperCase(); save(); return db.gate.code; }
+    async liveGateCode() { mgr(); const w = windowNow(); return { code: windowCode(db.gate.secret, w), expires_at: new Date((w + 1) * 60000).toISOString() }; },
+    async rotateGate() { mgr(); db.gate.code = Math.random().toString(36).slice(2, 8).toUpperCase(); db.gate.secret = Math.random().toString(36).slice(2); save(); return db.gate.code; }
   };
 }
