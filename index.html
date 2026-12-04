@@ -1,0 +1,96 @@
+<!doctype html>
+<!--
+  ╔══════════════════════════════════════════════════════════════════╗
+  ║  نظام مدرسة سماهيج الابتدائية الإعدادية للبنين                    ║
+  ║  حضور المعلمين · تأمين الحصص بعدالة · الاستئذان                   ║
+  ║                                                                  ║
+  ║  فكرة وتصميم وبرمجة: حمزة محمد بشير نظير                         ║
+  ║  Designed & built from scratch by Hamza Mohammed Basheer Nazeer  ║
+  ║  GitHub: hamzaalothman2003-a11y                                  ║
+  ║  مملكة البحرين · سماهيج · محافظة المحرق · 2026                   ║
+  ║  MIT © 2026 حمزة محمد بشير نظير                                  ║
+  ╚══════════════════════════════════════════════════════════════════╝
+-->
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>نظام مدرسة سماهيج | حضور المعلمين وتأمين الحصص والاستئذان</title>
+  <meta name="description" content="النظام الإداري لمدرسة سماهيج الابتدائية الإعدادية للبنين في مملكة البحرين: تسجيل حضور المعلمين قبل الطابور، وتوزيع تأمين الحصص بعدالة وشفافية، وطلبات الاستئذان وموافقتها. فكرة وتصميم وبرمجة حمزة محمد بشير نظير.">
+  <meta name="author" content="حمزة محمد بشير نظير (Hamza Mohammed Basheer Nazeer)">
+  <meta name="creator" content="حمزة محمد بشير نظير">
+  <meta name="designer" content="حمزة محمد بشير نظير">
+  <meta name="copyright" content="© 2026 حمزة محمد بشير نظير">
+  <meta name="keywords" content="مدرسة سماهيج, سماهيج الابتدائية الإعدادية للبنين, المحرق, البحرين, حضور المعلمين, تأمين الحصص, الاستئذان, حمزة محمد بشير نظير">
+  <meta name="theme-color" content="#c8102e">
+  <meta name="robots" content="index, follow">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ar_BH">
+  <meta property="og:site_name" content="نظام مدرسة سماهيج">
+  <meta property="og:title" content="نظام مدرسة سماهيج الابتدائية الإعدادية للبنين">
+  <meta property="og:description" content="حضور المعلمين، وتأمين الحصص بعدالة، والاستئذان. فكرة وتصميم وبرمجة حمزة محمد بشير نظير.">
+  <link rel="author" href="humans.txt">
+  <link rel="icon" href="assets/img/emblem.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "نظام مدرسة سماهيج",
+    "alternateName": "Samaheej School Staff System",
+    "applicationCategory": "EducationalApplication",
+    "inLanguage": "ar",
+    "description": "تسجيل حضور المعلمين قبل الطابور، وتوزيع تأمين الحصص بعدالة وشفافية، وطلبات الاستئذان، لمدرسة سماهيج الابتدائية الإعدادية للبنين.",
+    "dateCreated": "2026-12-04",
+    "author": { "@type": "Person", "name": "حمزة محمد بشير نظير", "alternateName": "Hamza Mohammed Basheer Nazeer", "url": "https://github.com/hamzaalothman2003-a11y" },
+    "creator": { "@type": "Person", "name": "حمزة محمد بشير نظير" },
+    "copyrightHolder": { "@type": "Person", "name": "حمزة محمد بشير نظير" },
+    "copyrightYear": 2026,
+    "audience": { "@type": "EducationalAudience", "educationalRole": "teacher" },
+    "provider": {
+      "@type": "School",
+      "name": "مدرسة سماهيج الابتدائية الإعدادية للبنين",
+      "address": { "@type": "PostalAddress", "addressLocality": "سماهيج", "addressRegion": "محافظة المحرق", "addressCountry": "BH" }
+    }
+  }
+  </script>
+  <script src="assets/js/config.js"></script>
+  <script src="assets/vendor/supabase.js" defer></script>
+  <script src="assets/vendor/qrcode.js" defer></script>
+  <script type="module" src="assets/js/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">تخطَّ إلى المحتوى</a>
+  <div id="demo-bar" hidden></div>
+  <header class="top">
+    <div class="top-in">
+      <a class="brand" href="#home" aria-label="الصفحة الرئيسية">
+        <img src="assets/img/emblem.svg" alt="" width="44" height="44">
+        <span><b>مدرسة سماهيج</b><small>الابتدائية الإعدادية للبنين</small></span>
+      </a>
+      <div class="who" id="who"></div>
+    </div>
+    <div class="serrate" aria-hidden="true"></div>
+  </header>
+  <nav class="nav" id="nav" aria-label="القائمة" hidden></nav>
+
+  <main id="main" tabindex="-1">
+    <noscript><p class="wrap">يحتاج هذا النظام إلى تفعيل JavaScript في المتصفح.</p></noscript>
+    <div class="wrap loading">جارِ التحميل…</div>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-in">
+      <p class="credit">فكرة وتصميم وبرمجة: <b>حمزة محمد بشير نظير</b></p>
+      <p>مدرسة سماهيج الابتدائية الإعدادية للبنين · سماهيج، محافظة المحرق، مملكة البحرين</p>
+      <p><a href="#about">عن النظام وقصة بنائه</a> · © 2026 حمزة محمد بشير نظير · <span id="ver">الإصدار 1.0</span></p>
+    </div>
+  </footer>
+
+  <dialog id="dlg"><form method="dialog" id="dlg-form"></form></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
