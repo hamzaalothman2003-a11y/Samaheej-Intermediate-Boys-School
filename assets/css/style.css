@@ -58,7 +58,8 @@ p { margin: 0 0 .7em; }
 .top { background: var(--red); color: #fff; padding-top: env(safe-area-inset-top, 0px); }
 .top-in { max-width: 1240px; margin: 0 auto; padding: 12px var(--gut); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .brand { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; }
-.brand img { background: #fff; border-radius: 10px; padding: 2px; }
+.brand img { background: #fff; border-radius: 50%; padding: 3px; width: 48px; height: 48px; object-fit: contain; }
+.who-link { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
 .brand b { display: block; font-size: 18px; line-height: 1.2; }
 .brand small { display: block; font-size: 13px; opacity: .9; }
 .who { display: flex; align-items: center; gap: 10px; font-size: 14px; text-align: start; }
@@ -147,8 +148,22 @@ tr.me td { background: var(--red-soft); }
 }
 
 /* ---------- الدخول ---------- */
-.login { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 32px; align-items: center; }
-@media (max-width: 860px) { .login { grid-template-columns: minmax(0, 1fr); } }
+.login { display: grid; gap: 18px; max-width: 420px; margin: 0 auto; justify-items: center; }
+.login > .card { width: 100%; }
+.login-logo { width: min(260px, 70vw); height: auto; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .login-logo { background: #fff; border-radius: 18px; padding: 10px; } }
+:root[data-theme="dark"] .login-logo { background: #fff; border-radius: 18px; padding: 10px; }
+.wrap.narrow { max-width: 640px; }
+.card.attn { border-color: var(--late); }
+.alert { display: grid; gap: 8px; background: var(--card); border: 1px solid var(--line); border-inline-start: 6px solid var(--late); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px; font-size: 18px; }
+.alert > div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.alert b { font-size: 30px; line-height: 1; }
+.alert .btn { margin-inline-start: auto; }
+.alert.bad { border-inline-start-color: var(--bad); } .alert.bad b { color: var(--bad); }
+.alert.ok { border-inline-start-color: var(--ok); color: var(--ok); }
+.page-tabs a { flex: 1; text-align: center; font-weight: 600; padding: 10px; border-radius: 9px; color: var(--muted); text-decoration: none; }
+.page-tabs a[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
+details > summary { cursor: pointer; }
 .login h1 { font-size: clamp(30px, 5vw, 46px); }
 .promise { list-style: none; padding: 0; margin: 20px 0 0; display: grid; gap: 14px; }
 .promise li { display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: start; }
