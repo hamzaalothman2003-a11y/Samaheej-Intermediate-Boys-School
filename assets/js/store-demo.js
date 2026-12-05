@@ -227,7 +227,25 @@ export function createDemoStore() {
       db.timetable = db.timetable.filter(x => !s.has(x.teacher_id)).concat(rows.map(r => ({ ...r, id: id() }))); save();
     },
 
-    async coverage(f) { active(); return clone(db.coverage.filter(c => inRange(c.day, f))).sort((a, b) => b.day.localeCompare(a.day)); },
+    async coverage(f) {
+      const u = active(), m = MANAGER_ROLES.includes(u.role);
+      // سبب الاعتذار للإدارة ولصاحبه فقط
+      return clone(db.coverage.filter(c => inRange(c.day, f))).map(c => m || c.covering_teacher_id === u.id ? c : { ...c, decline_reason: '' }).sort((a, b) => b.day.localeCompare(a.day));
+    },
+    async setLateNote(note) {
+      const n = String(note || '').trim(), u = active();
+      if (n.length < 3) fail('اكتب السبب');
+      if (n.length > 200) fail('السبب طويل، اختصره');
+      const rec = db.attendance.find(a => a.teacher_id === u.id && a.day === bhParts(demoNow().date).day && a.status === 'late' && !a.note) || fail('لا يوجد تأخير اليوم بانتظار سببه');
+      rec.note = n; save();
+    },
+    async notes() { const u = active(); return clone((db.notes || []).filter(n => MANAGER_ROLES.includes(u.role) || n.teacher_id === u.id)).reverse(); },
+    async addNote(body) {
+      const u = active(), t = String(body || '').trim();
+      if (t.length < 3 || t.length > 500) fail('اكتب الملاحظة باختصار');
+      (db.notes ||= []).push({ id: id(), teacher_id: u.id, body: t, done: false, created_at: new Date().toISOString() }); save();
+    },
+    async resolveNote(nid) { mgr(); const n = (db.notes || []).find(x => x.id === nid); if (n) n.done = true; save(); },
     async assign(rows) {
       const u = mgr();
       rows.forEach(r => db.coverage.push({ ...r, id: id(), assigned_by: u.id, created_at: new Date().toISOString(), decline_reason: '' })); save();

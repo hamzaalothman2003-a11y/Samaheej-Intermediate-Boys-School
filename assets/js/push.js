@@ -7,8 +7,14 @@ const ios = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.pla
 const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const keyBytes = k => Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((k.length + 3) % 4)), c => c.charCodeAt(0));
 
-export function registerSW() {
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => console.warn('sw', e));
+/** يسجّل عامل الخدمة. onGo(hash) يُستدعى عند الضغط على تنبيه والصفحة مفتوحة */
+export function registerSW(onGo) {
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.register('sw.js').catch(e => console.warn('sw', e));
+  navigator.serviceWorker.addEventListener('message', e => {
+    const go = e.data && e.data.go;
+    if (typeof go === 'string' && /^(#[\w\-/]*)?$/.test(go)) onGo?.(go || '#');
+  });
 }
 
 /** on | off | denied | ios-install | unsupported */

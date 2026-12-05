@@ -6,15 +6,15 @@
  * GitHub: hamzaalothman2003-a11y · مملكة البحرين · 2026
  * MIT © 2026 حمزة محمد بشير نظير
  */
-import { createSupabaseStore } from './store-supabase.js?v=1.6';
-import { createDemoStore } from './store-demo.js';
+import { createSupabaseStore } from './store-supabase.js?v=1.7';
+import { createDemoStore } from './store-demo.js?v=1.7';
 import * as U from './util.js';
 import { needsFor, candidates, autoPlan, tally, absentOn, leavePeriodsOn } from './fair.js';
 import { parseAsc, matchProfile } from './asc.js';
-import { registerSW, pushState, enablePush, disablePush } from './push.js?v=1.6';
+import { registerSW, pushState, enablePush, disablePush } from './push.js?v=1.7';
 
 const { esc, fmtTime, fmtDay, fmtDayShort, arNum } = U;
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 export const AUTHOR = 'حمزة محمد بشير نظير';
 
 document.documentElement.lang = 'ar'; document.documentElement.dir = 'rtl';
@@ -41,7 +41,7 @@ function toast(msg, bad = false) {
 }
 
 /** نافذة تأكيد أو إدخال. ترجع القيم، أو null عند الإلغاء */
-function ask({ title, html = '', fields = [], ok = 'تأكيد', extra = null }) {
+function ask({ title, html = '', fields = [], ok = 'تأكيد', extra = null, chips = null }) {
   const dlg = $('#dlg'), f = $('#dlg-form');
   const field = x => {
     const common = `id="dlg-${x.name}" name="${x.name}" ${x.required ? 'required' : ''} ${x.min ? `minlength="${x.min}"` : ''} placeholder="${esc(x.placeholder || '')}"`;
@@ -49,7 +49,7 @@ function ask({ title, html = '', fields = [], ok = 'تأكيد', extra = null })
       x.type === 'textarea' ? `<textarea ${common}>${esc(x.value || '')}</textarea>`
       : `<input type="${x.type || 'text'}" ${common} value="${esc(x.value || '')}" autocomplete="off">`}</div>`;
   };
-  f.innerHTML = `<h2>${esc(title)}</h2>${html}${fields.map(field).join('')}
+  f.innerHTML = `<h2>${esc(title)}</h2>${html}${chips ? `<div class="chips" style="margin-top:10px">${chips.map(c => `<button type="button" class="chip" data-chip="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}${fields.map(field).join('')}
     <div class="row">${extra ? `<button class="btn danger" value="extra" formnovalidate>${esc(extra)}</button>` : ''}
     <button class="btn ghost" value="cancel" formnovalidate>إلغاء</button>
     <button class="btn primary" value="ok">${esc(ok)}</button></div>`;
@@ -59,17 +59,18 @@ function ask({ title, html = '', fields = [], ok = 'تأكيد', extra = null })
       if (v !== 'ok' && v !== 'extra') return res(null);
       res({ ...Object.fromEntries(new FormData(f)), _btn: v });
     }, { once: true });
+    f.querySelectorAll('[data-chip]').forEach(b => b.onclick = () => { const el = f.querySelector('input,textarea'); el.value = b.dataset.chip; el.focus(); });
     dlg.returnValue = ''; dlg.showModal();
     setTimeout(() => f.querySelector('input,textarea')?.focus(), 30);
   });
 }
 
-const cl = v => `<bdi dir="ltr">${esc(v)}</bdi>`;
+const cl = v => `<bdi>${esc(v)}</bdi>`; // اسم الفصل معزول عن الأرقام المجاورة، ويُقرأ كما يُكتب (6ب3)
 const badge = (cls, text) => `<span class="badge ${cls}">${esc(text)}</span>`;
 const empty = (title, text = '') => `<div class="empty"><b>${esc(title)}</b>${esc(text)}</div>`;
 const periodLabel = n => { const p = per(n); return `الحصة ${arNum(n)} · ${fmtTime(p.from)}`; };
 const covBadge = c => c.status === 'accepted' ? badge('b-ok', 'قبِل') : c.status === 'declined' ? badge('b-bad', 'اعتذر') : badge('b-late', 'بانتظار الرد');
-const leaveBadge = l => l.status === 'approved' ? badge('b-ok', 'موافق عليه') : l.status === 'rejected' ? badge('b-bad', 'مرفوض') : badge('b-late', 'بانتظار أ. حسام');
+const leaveBadge = l => l.status === 'approved' ? badge('b-ok', '✓ موافق') : l.status === 'rejected' ? badge('b-bad', '✕ مرفوض') : badge('b-late', '⏳ عند الإدارة');
 
 /* ============================== التوجيه ============================== */
 const ROUTES = {
@@ -88,12 +89,13 @@ const ROUTES = {
   absence:    { t: 'غياب', v: vAbsence },
   board:      { t: 'العدالة', v: vBoard },
   account:    { t: 'حسابي', v: vAccount },
+  record:     { t: 'سجلي الشهري', v: vRecord },
   about:      { t: 'عن النظام', v: vAbout, open: true }
 };
 const NAV_MGR = ['today', 'coverage', 'leaves', 'teachers', 'timetables', 'reports', 'gate', 'settings', '|', 'home', 'board'];
 const NAV_T = ['home', 'schedule', 'leave', 'board'];
 /** صفحات تُظهر في القائمة عنصرًا آخر نشطًا */
-const NAV_ALIAS = { absence: 'leave', kiosk: 'gate', account: '' };
+const NAV_ALIAS = { absence: 'leave', kiosk: 'gate', account: '', record: '' };
 
 /** الانتقال لصفحة: يرسم مرة واحدة فقط (تغيير الرابط يطلق الرسم بنفسه) */
 function go(hash) { if (location.hash === hash || (hash === '#' && !location.hash)) render(); else location.hash = hash; }
@@ -113,6 +115,12 @@ async function render(quiet = false) {
   }
   if (S.me.status !== 'active') { $('#nav').hidden = true; whoBox(); return vPending(); }
   const fallback = isMgr() ? 'today' : 'home';
+  const sub = (location.hash.slice(1).split('/')[1] || '');
+  if (r === 'home' && /^cov-(accept|decline)-\d+$/.test(sub)) {
+    history.replaceState(null, '', '#home');
+    const [, act, id] = sub.split('-');
+    S.pendingCov = { act, id }; // يُنفَّذ بعد رسم صفحتي (show)
+  }
   if (!R || (R.mgr && !isMgr()) || (R.admin && !isAdmin())) { location.replace('#' + fallback); return; }
   nav(NAV_ALIAS[r] ?? r); whoBox();
   return show(r, quiet);
@@ -129,6 +137,7 @@ async function show(r, quiet) {
     if (my !== seq) return; // صفحة أحدث فُتحت أثناء التحميل
     main().innerHTML = html;
     S.after?.();
+    if (r === 'home' && S.pendingCov) pendingCov();
   }
   catch (e) {
     console.error(e);
@@ -139,8 +148,21 @@ async function show(r, quiet) {
 }
 const refresh = () => render(true);
 
+/** الرد على التأمين من زر التنبيه: بعد رسم صفحتي يُضغط الزر نفسه (أقبل، أو أعتذر مع السبب) */
+function pendingCov() {
+  const { act, id } = S.pendingCov; S.pendingCov = null;
+  const el = document.querySelector(`[data-act="cov-${act}"][data-id="${id}"]`);
+  el ? el.click() : toast('هذا التأمين لم يعد بانتظار ردك');
+}
+
 function nav(active) {
-  const n = $('#nav'); n.hidden = false;
+  const n = $('#nav');
+  if (!isMgr()) { // المعلم: شاشة واحدة، ورابط رجوع في الصفحات الأخرى
+    n.hidden = active === 'home';
+    n.innerHTML = `<div class="nav-in"><a href="#home" class="back">→ صفحتي</a></div>`;
+    badges(); return;
+  }
+  n.hidden = false;
   const list = isMgr() ? NAV_MGR.filter(k => k === '|' || !ROUTES[k].admin || isAdmin()) : NAV_T;
   n.innerHTML = `<div class="nav-in">${list.map(k => k === '|' ? '<span class="sep"></span>' :
     `<a href="#${k}" ${k === active ? 'aria-current="page"' : ''}>${ROUTES[k].t}<span class="dot" data-badge="${k}" hidden></span></a>`).join('')}</div>`;
@@ -296,61 +318,102 @@ ACT.checkin = async () => doCheckIn($('#gate-code')?.value || sessionGet('gate')
 /* ============================== الرئيسية (للمعلم) ============================== */
 async function vHome() {
   const t = today(), wd = U.weekday(t), s = S.settings, { time } = bh();
-  const [att, cov, tt, abs] = await Promise.all([
-    store.attendance({ from: t, to: t }), store.coverage({ from: t }), store.timetable(), store.absences({ from: t, to: t })]);
+  const [att, cov, tt, abs, profiles, covTerm] = await Promise.all([
+    store.attendance({ from: t, to: t }), store.coverage({ from: t }), store.timetable(), store.absences({ from: t, to: t }),
+    store.profiles(), store.coverage({ from: s.term_start })]);
+  setProfiles(profiles);
   const mine = att.find(a => a.teacher_id === S.me.id);
   const myAbs = abs.find(a => a.teacher_id === S.me.id);
   const myCov = cov.filter(c => c.covering_teacher_id === S.me.id && c.status !== 'declined').sort((a, b) => a.day.localeCompare(b.day) || a.period - b.period);
   const lessons = tt.filter(c => c.teacher_id === S.me.id && c.weekday === wd).map(c => ({ ...c, cover: false }))
     .concat(myCov.filter(c => c.day === t && c.status === 'accepted').map(c => ({ ...c, cover: true })))
     .sort((a, b) => a.period - b.period);
-  const hour = +time.slice(0, 2);
-  const school = U.isSchoolDay(t);
+  const hour = +time.slice(0, 2), school = U.isSchoolDay(t), nowMin = U.toMin(time);
 
-  let ring, body;
-  if (!school) { ring = `<div class="ring"><b>—</b><span>عطلة</span></div>`; body = `<h2>لا يوجد دوام اليوم</h2><p class="muted">نراك يوم ${esc(fmtDay(U.nextSchoolDay(t)))}.</p>`; }
-  else if (myAbs) { ring = `<div class="ring bad"><b>غياب</b><span>مُبلّغ</span></div>`; body = `<h2>مسجّل غيابك اليوم</h2><p class="muted">${esc(U.ABS_KIND[myAbs.kind])}${myAbs.note ? ' · ' + esc(myAbs.note) : ''}. سلامتك.</p>`; }
+  /* الوصول: زر كبير قبل التسجيل، وسطر صغير بعده */
+  let arrive;
+  if (!school) arrive = `<p class="muted">لا يوجد دوام اليوم. نراك يوم ${esc(fmtDay(U.nextSchoolDay(t)))}.</p>`;
+  else if (myAbs) arrive = `<p>غياب مُبلّغ: ${esc(U.ABS_KIND[myAbs.kind])}. سلامتك.</p>`;
   else if (mine) {
-    const late = mine.status === 'late', absent = mine.status === 'absent';
     const at = U.bhParts(new Date(mine.checked_in_at || store.now())).time;
-    const diff = U.toMin(s.checkin_deadline) - U.toMin(at);
-    ring = `<div class="ring ${absent ? 'bad' : late ? 'late' : 'ok'}"><b>${absent ? '—' : esc(fmtTime(at).split(' ')[0])}</b><span>${absent ? 'غائب' : late ? 'متأخر' : 'وصلت'}</span></div>`;
-    body = absent ? `<h2>سُجّلت غائبًا اليوم</h2><p class="muted">إذا كان هذا خطأ، تواصل مع أ. حسام.</p>`
-      : `<h2>${late ? 'سُجّل وصولك متأخرًا' : 'تم تسجيل وصولك'}</h2><p class="muted">الساعة ${esc(fmtTime(at))}، ${late ? `بعد الموعد بـ ${U.plural(-diff, 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة')}` : diff > 0 ? `قبل الموعد بـ ${U.plural(diff, 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة')}` : 'في الموعد'}.</p>`;
-  } else if (U.toMin(time) < U.toMin(s.checkin_opens)) {
-    ring = `<div class="ring"><b data-clock></b><span>الآن</span></div>`;
-    body = `<h2>التسجيل يبدأ ${esc(fmtTime(s.checkin_opens))}</h2><p class="muted">آخر موعد للوصول ${esc(fmtTime(s.checkin_deadline))}.</p>`;
-  } else {
+    arrive = mine.status === 'absent' ? `<p>سُجّلت غائبًا اليوم. إذا كان خطأ، تواصل مع الإدارة.</p>`
+      : `<div class="arrived ring-done"><span class="tick">✓</span><div><b>وصلت ${esc(fmtTime(at))}</b>${mine.status === 'late'
+        ? `<div class="small muted">${mine.note ? esc(mine.note) : `<button class="link-btn" data-act="late-note">اكتب سبب التأخير</button>`}</div>` : ''}</div></div>`;
+  } else if (nowMin < U.toMin(s.checkin_opens)) arrive = `<p class="muted">التسجيل يبدأ ${esc(fmtTime(s.checkin_opens))}، وآخر موعد ${esc(fmtTime(s.checkin_deadline))}.</p>`;
+  else {
     const code = sessionGet('gate') || '';
-    ring = `<div class="ring ${U.toMin(time) > U.toMin(s.checkin_deadline) ? 'late' : ''}"><b data-clock></b><span>الآن</span></div>`;
-    body = `<h2>سجّل وصولك</h2><p class="muted" data-until="${esc(s.checkin_deadline)}" data-what="آخر موعد للوصول"></p>
-      ${s.require_gate_code ? `<div style="max-width:360px;margin-bottom:10px"><label for="gate-code">رمز البوابة</label><input id="gate-code" value="${esc(code)}" dir="ltr" autocomplete="off" autocapitalize="characters" placeholder="امسح الرمز عند البوابة أو اكتبه"></div>` : ''}
-      <button class="btn primary big-btn" data-act="checkin">وصلت</button>`;
+    arrive = `${s.require_gate_code ? `<p class="small muted" style="margin:0 0 8px">أسرع طريقة: امسح رمز البوابة بكاميرا جوالك، ويُسجَّل وصولك مباشرة.</p>
+        <div style="max-width:360px;margin:0 auto 10px"><input id="gate-code" value="${esc(code)}" dir="ltr" autocomplete="off" autocapitalize="characters" placeholder="أو اكتب رمز البوابة" aria-label="رمز البوابة"></div>` : ''}
+      <button class="btn primary big-btn" data-act="checkin">وصلت</button>
+      <p class="small muted" style="margin:8px 0 0" data-until="${esc(s.checkin_deadline)}" data-what="آخر موعد"></p>`;
   }
 
-  const covHtml = myCov.length ? `<ul class="items">${myCov.map(c => `<li>
-      <div class="top-line"><b>${c.day === t ? 'اليوم' : esc(fmtDayShort(c.day))} · ${esc(periodLabel(c.period))}</b>${covBadge(c)}</div>
-      <div>${cl(c.class_name)} · ${esc(c.subject)} <span class="muted">بدلًا من ${esc(nameOf(c.absent_teacher_id))} (${esc(c.reason || 'غياب')})</span></div>
-      ${c.plan ? `<div class="plan"><b>المطلوب في الحصة:</b> ${esc(c.plan)}</div>` : ''}
-      ${c.status === 'assigned' ? `<div class="row" style="margin-top:8px"><button class="btn ok sm" data-act="cov-accept" data-id="${esc(c.id)}">أقبل</button><button class="btn sm" data-act="cov-decline" data-id="${esc(c.id)}">أعتذر</button></div>` : ''}
-    </li>`).join('')}</ul>` : '';
+  /* التأمين المطلوب */
+  const want = myCov.filter(c => c.status === 'assigned'), accepted = myCov.filter(c => c.status === 'accepted' && c.day >= t);
+  const covItem = c => `<li><div class="top-line"><b>${c.day === t ? 'اليوم' : esc(fmtDayShort(c.day))} · الحصة ${arNum(c.period)} · ${cl(c.class_name)}</b>${c.status === 'accepted' ? badge('b-ok', 'قبلت') : ''}</div>
+      <div class="small muted">بدل ${esc(nameOf(c.absent_teacher_id))} · ${esc(fmtTime(per(c.period).from))}</div>
+      ${c.plan ? `<div class="plan">${esc(c.plan)}</div>` : ''}
+      ${c.status === 'assigned' ? `<div class="row" style="margin-top:8px"><button class="btn ok" data-act="cov-accept" data-id="${esc(c.id)}">أقبل</button><button class="btn" data-act="cov-decline" data-id="${esc(c.id)}">أعتذر</button></div>` : ''}</li>`;
 
-  const nowMin = U.toMin(time);
-  const lessonsHtml = !school ? empty('لا حصص اليوم') : lessons.length ? `<ul class="lessons">${lessons.map(c => {
-    const p = per(c.period), past = U.toMin(p.to) <= nowMin, nowOn = U.toMin(p.from) <= nowMin && nowMin < U.toMin(p.to);
-    return `<li class="${past ? 'past' : ''}"><span class="t">${esc(fmtTime(p.from).split(' ')[0])}</span><span><b>${cl(c.class_name)}</b> <span class="muted small">${esc(c.subject)} · الحصة ${arNum(c.period)}</span></span>${nowOn ? badge('b-info', 'الآن') : c.cover ? badge('b-late', 'تأمين') : ''}</li>`; }).join('')}</ul>` : empty('لا حصص لك اليوم');
+  /* الآن والتالية */
+  let nowNext = '';
+  if (school && lessons.length) {
+    const cur = lessons.find(c => { const p = per(c.period); return U.toMin(p.from) <= nowMin && nowMin < U.toMin(p.to); });
+    const upcoming = lessons.filter(c => U.toMin(per(c.period).from) > nowMin);
+    const lineOf = c => `الحصة ${arNum(c.period)} · ${cl(c.class_name)}${c.cover ? ' ' + badge('b-late', 'تأمين') : ''}`;
+    const curPeriod = S.settings.periods.find(p => U.toMin(p.from) <= nowMin && nowMin < U.toMin(p.to));
+    const rows = [];
+    if (cur) rows.push(`<div class="nn now"><span>الآن</span><b>${lineOf(cur)}</b></div>`);
+    else if (curPeriod && nowMin < U.toMin(S.settings.periods.at(-1).to)) rows.push(`<div class="nn"><span>الآن</span><b>فراغ</b></div>`);
+    if (upcoming[0]) rows.push(`<div class="nn"><span>التالية</span><b>${lineOf(upcoming[0])}</b><small data-until="${esc(per(upcoming[0].period).from)}" data-what="الحصة"></small></div>`);
+    if (!cur && !upcoming.length) rows.push(`<div class="nn"><span>اليوم</span><b>انتهت حصصك</b></div>`);
+    nowNext = `<section class="card"><div class="nownext">${rows.join('')}</div>
+      <details class="today-list"><summary>حصصي اليوم (${arNum(lessons.length)})</summary><ul class="lessons">${lessons.map(c => {
+        const p = per(c.period), past = U.toMin(p.to) <= nowMin;
+        return `<li class="${past ? 'past' : ''}"><span class="t">${esc(fmtTime(p.from).split(' ')[0])}</span><span><b>${cl(c.class_name)}</b> <span class="muted small">الحصة ${arNum(c.period)}</span></span>${c.cover ? badge('b-late', 'تأمين') : ''}</li>`; }).join('')}</ul></details></section>`;
+  }
+
+  /* دورك في التأمين: كم معلمًا أقل منك تأمينًا هذا الفصل */
+  let turn = '';
+  if (coversRole(S.me)) {
+    const counts = tally({ profiles, coverage: covTerm, settings: s, today: t });
+    const pool = profiles.filter(coversRole), my = counts.get(S.me.id)?.term || 0;
+    const before = pool.filter(p => (counts.get(p.id)?.term || 0) < my).length;
+    const avg = pool.length ? pool.reduce((a, p) => a + (counts.get(p.id)?.term || 0), 0) / pool.length : 0;
+    turn = `<section class="card turn"><div class="turn-n"><b>${before ? arNum(before) : '—'}</b><span>${before ? 'قبلك في الدور' : 'دورك قريب'}</span></div>
+      <div><b>دورك في التأمين</b><p class="small muted" style="margin:4px 0 0">${before ? `${before === 1 ? 'معلم واحد أقل منك تأمينًا، يُكلَّف قبلك.' : before === 2 ? 'معلمان أقل منك تأمينًا، يُكلَّفان قبلك.' : `${U.plural(before, '', '', 'معلمين', 'معلمًا')} أقل منك تأمينًا، يُكلَّفون قبلك.`}` : 'أنت من الأقل تأمينًا هذا الفصل، فقد تُكلَّف قريبًا.'}
+      أمّنت ${arNum(my)} هذا الفصل، والمتوسط ${arNum(Math.round(avg * 10) / 10)}.</p></div></section>`;
+  }
 
   return `<div class="wrap narrow">
     <div class="head"><div><h1>${hour < 12 ? 'صباح الخير' : 'مساء الخير'}، ${esc(firstName(S.me.full_name))}</h1><p>${esc(fmtDay(t))}</p></div></div>
-    <section class="card"><div class="checkin">${ring}<div>${body}</div></div></section>
+    <section class="card arrive">${arrive}</section>
     ${await pushCard()}
-    ${covHtml ? `<section class="card attn"><h2>مطلوب منك تأمين</h2>${covHtml}</section>` : ''}
-    ${school ? `<section class="card"><h2>حصصك اليوم <a class="small" href="#schedule">الجدول</a></h2>${lessonsHtml}</section>` : ''}
+    ${want.length ? `<section class="card attn"><h2>مطلوب منك تأمين</h2><ul class="items">${want.map(covItem).join('')}</ul></section>` : ''}
+    ${nowNext}
+    ${accepted.length ? `<section class="card"><h2>تأمين قبلته</h2><ul class="items">${accepted.map(covItem).join('')}</ul></section>` : ''}
+    ${turn}
+    <div class="quick">
+      <a class="btn" href="#leave">استئذان</a>
+      <a class="btn" href="#absence">غياب</a>
+    </div>
+    <div class="quick-links small"><a href="#schedule">جدول الأسبوع</a><a href="#record">سجلي الشهري</a><a href="#board">العدالة</a><button class="link-btn" data-act="tt-report">جدولي فيه غلط؟</button></div>
   </div>`;
 }
+ACT['late-note'] = async () => {
+  const r = await ask({ title: 'سبب التأخير', html: '<p class="muted small">يظهر لك وللإدارة فقط.</p>', fields: [{ name: 'note', label: 'السبب', required: true, min: 3, placeholder: 'مثل: زحمة على جسر الشيخ عيسى' }],
+    chips: ['زحمة طريق', 'ظرف عائلي', 'موعد طبي'], ok: 'حفظ' });
+  if (!r) return; await store.setLateNote(r.note.trim()); toast('حُفظ'); refresh();
+};
+ACT['tt-report'] = async () => {
+  const r = await ask({ title: 'ملاحظة على جدولي', html: '<p class="muted small">تصل للإدارة لتصحيح الجدول.</p>', fields: [{ name: 'body', label: 'ما الغلط؟', type: 'textarea', required: true, min: 5, placeholder: 'مثل: حصة الأربعاء الثالثة في 6ب4 وليست 6ب3' }], ok: 'إرسال' });
+  if (!r) return; await store.addNote(r.body.trim()); toast('وصلت ملاحظتك للإدارة');
+};
+ACT['note-done'] = async el => { await store.resolveNote(+el.dataset.id || el.dataset.id); refresh(); };
 ACT['cov-accept'] = async el => { await store.respondCoverage(+el.dataset.id || el.dataset.id, true); toast('شكرًا لك، تم قبول التأمين'); refresh(); };
 ACT['cov-decline'] = async el => {
-  const r = await ask({ title: 'الاعتذار عن التأمين', html: '<p class="muted">سيظهر سبب الاعتذار للإدارة، ويُسجَّل في لوحة العدالة.</p>', fields: [{ name: 'reason', label: 'السبب', type: 'textarea', required: true, min: 3 }], ok: 'إرسال الاعتذار' });
+  const r = await ask({ title: 'الاعتذار عن التأمين', html: '<p class="muted small">السبب يظهر للإدارة فقط.</p>', fields: [{ name: 'reason', label: 'السبب', type: 'textarea', required: true, min: 3 }],
+    chips: ['عندي حصة في نفس الوقت', 'مراقبة اختبار', 'ظرف طارئ'], ok: 'إرسال' });
   if (!r) return;
   await store.respondCoverage(+el.dataset.id || el.dataset.id, false, r.reason); toast('تم إرسال اعتذارك للإدارة'); refresh();
 };
@@ -396,6 +459,7 @@ async function vToday() {
   lanes.ok.sort((a, b) => a.at.localeCompare(b.at)); lanes.late.sort((a, b) => a.at.localeCompare(b.at));
   const needs = needsFor(day, ctx), open = needs.filter(n => !n.current).length;
   const pending = (await store.leaves({ from: U.addDays(t, -30) })).filter(l => l.status === 'pending');
+  const notes = (await store.notes().catch(() => [])).filter(n => !n.done);
 
   const person = (x, cls) => `<div class="person ${cls}${cls === 'wait' && overdue ? ' overdue' : ''}"><span class="av">${esc(U.initials(x.p.full_name))}</span><div><div class="nm">${esc(x.p.full_name)}${x.first && cls === 'wait' ? ' <span class="badge b-bad" title="عنده الحصة الأولى">الحصة ١</span>' : ''}</div><div class="meta">${esc(x.meta)}</div></div>${x.acts ? `<div class="acts">${x.acts}</div>` : ''}</div>`;
   const lane = (key, title, cls, note = '') => lanes[key].length ? `<div class="lane"><h3>${badge(cls, arNum(lanes[key].length))} ${esc(title)} <span class="muted small">${esc(note)}</span></h3><div class="people">${lanes[key].map(x => person(x, key)).join('')}</div></div>` : '';
@@ -434,6 +498,7 @@ async function vToday() {
           <div class="top-line"><b>${esc(nameOf(l.teacher_id))}</b><span class="muted small">${esc(fmtDayShort(l.day))}</span></div>
           <div class="small">${esc(fmtTime(l.from_time))} إلى ${esc(fmtTime(l.to_time))} · ${esc(l.reason)}</div>
           <div class="row" style="margin-top:6px"><button class="btn ok sm" data-act="lv-ok" data-id="${esc(l.id)}">موافقة</button><button class="btn sm" data-act="lv-no" data-id="${esc(l.id)}">رفض</button></div></li>`).join('')}</ul>` : '<p class="muted">لا يوجد</p>'}</section>
+        ${notes.length ? `<section class="card"><h2>ملاحظات المعلمين ${badge('b-late', arNum(notes.length))}</h2><ul class="items small">${notes.map(n => `<li><div class="top-line"><b>${esc(nameOf(n.teacher_id))}</b><button class="btn sm" data-act="note-done" data-id="${esc(n.id)}">تم</button></div><div>${esc(n.body)}</div></li>`).join('')}</ul></section>` : ''}
       </div>
     </div>` : `<div class="card">${empty('لا يوجد دوام في هذا اليوم', 'الدوام من الأحد إلى الخميس.')}</div>`}
   </div>`;
@@ -557,7 +622,7 @@ const leaveTabs = cur => `<div class="tabs page-tabs" role="tablist">
   <a role="tab" href="#leave" aria-selected="${cur === 'leave'}">استئذان (ساعات)</a>
   <a role="tab" href="#absence" aria-selected="${cur === 'absence'}">غياب (يوم أو أكثر)</a></div>`;
 async function vLeave() {
-  const t = today(), s = S.settings, last = s.periods[s.periods.length - 1];
+  const t = today(), s = S.settings;
   const [mine, tt] = await Promise.all([store.leaves({ from: U.addDays(t, -120) }), store.timetable()]);
   const my = mine.filter(l => l.teacher_id === S.me.id);
   const monthM = my.filter(l => l.status === 'approved' && l.day.startsWith(t.slice(0, 7))).reduce((a, l) => a + U.minutesBetween(l.from_time, l.to_time), 0);
@@ -566,15 +631,17 @@ async function vLeave() {
   const d0 = U.nextSchoolDay(t);
   return `<div class="wrap">
     ${leaveTabs('leave')}
-    <p class="muted small">استأذنت هذا الشهر ${arNum(Math.round(monthM / 6) / 10)} ساعة</p>
+    <p class="muted small">${monthM ? `استأذنت هذا الشهر ${monthM < 60 ? `${arNum(monthM)} دقيقة` : Number.isInteger(monthM / 60) ? U.plural(monthM / 60, 'ساعة واحدة', 'ساعتين', 'ساعات', 'ساعة') : `${arNum(Math.round(monthM / 6) / 10)} ساعة`}.` : 'لم تستأذن هذا الشهر.'}</p>
     <div class="grid g2">
       <section class="card"><form data-form="leave">
         <div class="fields">
           <div class="full"><label for="lv-d">اليوم</label><input id="lv-d" type="date" name="day" value="${d0}" min="${t}" required data-live="lv-preview"></div>
-          <div><label for="lv-f">من الساعة</label><input id="lv-f" type="time" name="from_time" value="${last.from}" required data-live="lv-preview"></div>
-          <div><label for="lv-t">إلى الساعة</label><input id="lv-t" type="time" name="to_time" value="${last.to}" required data-live="lv-preview"></div>
-          <div class="full"><span class="small muted">من الحصة حتى نهاية الدوام:</span><div class="chips" style="margin-top:4px">${s.periods.map(p => `<button type="button" class="chip" data-act="lv-chip" data-from="${p.from}" data-to="${last.to}">${arNum(p.n)}</button>`).join('')}</div></div>
-          <div class="full"><label for="lv-r">السبب</label><textarea id="lv-r" name="reason" required minlength="3" maxlength="300" placeholder="مثل: موعد طبي"></textarea></div>
+          <div class="full"><span class="lbl">الحصص التي ستخرج فيها</span><div class="pchips" role="group" aria-label="الحصص">${s.periods.map(p => `<button type="button" class="pchip" data-act="lv-p" data-n="${p.n}" aria-pressed="false"><b>${arNum(p.n)}</b><small>${esc(fmtTime(p.from).split(' ')[0])}</small></button>`).join('')}</div>
+            <details class="small" style="margin-top:6px"><summary>وقت مخصص</summary><div class="fields" style="margin-top:6px">
+              <div><label for="lv-f">من</label><input id="lv-f" type="time" name="from_time" data-live="lv-preview"></div>
+              <div><label for="lv-t">إلى</label><input id="lv-t" type="time" name="to_time" data-live="lv-preview"></div></div></details></div>
+          <div class="full"><label for="lv-r">السبب</label><div class="chips" style="margin-bottom:6px">${['موعد طبي', 'ظرف عائلي', 'مراجعة جهة رسمية', 'مرافقة مريض'].map(c => `<button type="button" class="chip" data-act="lv-reason">${c}</button>`).join('')}</div>
+            <textarea id="lv-r" name="reason" required minlength="3" maxlength="300" rows="2" placeholder="أو اكتب السبب"></textarea></div>
         </div>
         <p id="lv-aff" class="plan"></p>
         <button class="btn primary" type="submit">إرسال</button><p class="err"></p>
@@ -588,14 +655,24 @@ async function vLeave() {
 LIVE['lv-preview'] = () => {
   const d = $('#lv-d')?.value, f = $('#lv-f')?.value, to = $('#lv-t')?.value, out = $('#lv-aff');
   if (!out) return;
-  if (!d || !f || !to || U.toMin(to) <= U.toMin(f)) { out.textContent = 'اختر وقتًا صحيحًا: النهاية بعد البداية.'; return; }
+  if (!f || !to) { out.textContent = 'اختر الحصص التي ستخرج فيها.'; return; }
+  if (!d || U.toMin(to) <= U.toMin(f)) { out.textContent = 'اختر وقتًا صحيحًا: النهاية بعد البداية.'; return; }
   if (!U.isSchoolDay(d)) { out.textContent = 'هذا اليوم ليس يوم دوام.'; return; }
   const ps = U.periodsInRange(S.settings.periods, f, to), wd = U.weekday(d);
   const mine = S.myTT.filter(c => c.weekday === wd && ps.includes(c.period)).sort((a, b) => a.period - b.period);
-  out.textContent = mine.length ? `ستغيب عن ${arNum(mine.length)} حصص: ${mine.map(c => `الحصة ${arNum(c.period)} (${c.class_name})`).join('، ')}` : 'لا حصص لك في هذا الوقت.';
+  out.textContent = mine.length ? `ستغيب عن ${U.plural(mine.length, 'حصة واحدة', 'حصتين', 'حصص', 'حصة')}: ${mine.map(c => `الحصة ${arNum(c.period)} (${c.class_name})`).join('، ')}` : 'لا حصص لك في هذا الوقت.';
 };
-ACT['lv-chip'] = el => { $('#lv-f').value = el.dataset.from; $('#lv-t').value = el.dataset.to; LIVE['lv-preview'](); };
+ACT['lv-p'] = el => {
+  el.setAttribute('aria-pressed', String(el.getAttribute('aria-pressed') !== 'true'));
+  const on = [...document.querySelectorAll('.pchip[aria-pressed="true"]')].map(b => +b.dataset.n);
+  if (!on.length) { $('#lv-f').value = $('#lv-t').value = ''; return LIVE['lv-preview'](); }
+  const a = Math.min(...on), b = Math.max(...on); // نطاق متصل من أول حصة لآخر حصة
+  document.querySelectorAll('.pchip').forEach(x => x.setAttribute('aria-pressed', String(+x.dataset.n >= a && +x.dataset.n <= b)));
+  $('#lv-f').value = per(a).from; $('#lv-t').value = per(b).to; LIVE['lv-preview']();
+};
+ACT['lv-reason'] = el => { $('#lv-r').value = el.textContent; };
 FORM.leave = async (f, d) => {
+  if (!d.from_time || !d.to_time) throw new Error('اختر الحصص التي ستخرج فيها');
   await store.requestLeave({ teacher_id: S.me.id, day: d.day, from_time: d.from_time, to_time: d.to_time, reason: d.reason.trim() });
   toast('أُرسل الطلب'); refresh();
 };
@@ -643,7 +720,7 @@ async function vBoard() {
   const avg = rows.length ? total / rows.length : 0, spread = rows.length ? rows[rows.length - 1].term - rows[0].term : 0;
   const recent = coverage.slice().sort((a, b) => b.day.localeCompare(a.day) || b.period - a.period).slice(0, 15);
   return `<div class="wrap">
-    <div class="head"><div><h1>عدالة التأمين</h1><p>منذ ${esc(fmtDay(s.term_start, { weekday: undefined, year: 'numeric' }))}. الترتيب من الأقل تأمينًا، والأول هو الأقرب للتكليف القادم.</p></div></div>
+    <div class="head"><div><h1>عدالة التأمين</h1><p>منذ بداية الفصل · من الأقل تأمينًا</p></div></div>
     <div class="stats">
       <div class="stat"><b>${arNum(total)}</b><span>حصة أُمّنت هذا الفصل</span></div>
       <div class="stat"><b>${arNum(Math.round(avg * 10) / 10)}</b><span>المتوسط لكل معلم</span></div>
@@ -651,11 +728,11 @@ async function vBoard() {
     </div>
     <div class="grid g-main">
       <section class="card"><div class="scroll"><table><thead><tr><th>المعلم</th><th>هذا الفصل</th><th class="nowrap">هذا الشهر</th><th>اعتذار</th></tr></thead><tbody>
-        ${rows.map(r => `<tr class="${r.p.id === S.me.id ? 'me' : ''}"><td><b>${esc(r.p.full_name)}</b><div class="small muted">${esc(r.p.subject || '')}${r.last ? ` · آخر تأمين ${esc(fmtDayShort(r.last))}` : ''}</div></td>
+        ${rows.map((r, i) => { const show = isMgr() || r.p.id === S.me.id; return `<tr class="${r.p.id === S.me.id ? 'me' : ''}"><td>${show ? `<b>${esc(r.p.full_name)}</b><div class="small muted">${esc(r.p.subject || '')}${r.last ? ` · آخر تأمين ${esc(fmtDayShort(r.last))}` : ''}</div>` : `<span class="muted">معلم ${arNum(i + 1)}</span>`}</td>
           <td><div class="row" style="flex-wrap:nowrap"><b class="num" style="min-width:2ch">${arNum(r.term)}</b><div class="bar" style="flex:1"><i style="width:${Math.round(r.term / max * 100)}%"></i></div></div></td>
-          <td class="num">${arNum(r.month)}</td><td class="num">${r.declined ? `<span style="color:var(--bad)">${arNum(r.declined)}</span>` : '٠'}</td></tr>`).join('')}
+          <td class="num">${arNum(r.month)}</td><td class="num">${r.declined ? `<span style="color:var(--bad)">${arNum(r.declined)}</span>` : '٠'}</td></tr>`; }).join('')}
       </tbody></table></div></section>
-      <section class="card"><h2>آخر التأمينات</h2>${recent.length ? `<ul class="items small">${recent.map(c => `<li><div class="top-line"><b>${esc(nameOf(c.covering_teacher_id))}</b>${covBadge(c)}</div><div class="muted">${esc(fmtDayShort(c.day))} · الحصة ${arNum(c.period)} · ${cl(c.class_name)}</div></li>`).join('')}</ul>` : empty('لا يوجد تأمين بعد')}</section>
+      ${isMgr() ? `<section class="card"><h2>آخر التأمينات</h2>${recent.length ? `<ul class="items small">${recent.map(c => `<li><div class="top-line"><b>${esc(nameOf(c.covering_teacher_id))}</b>${covBadge(c)}</div><div class="muted">${esc(fmtDayShort(c.day))} · الحصة ${arNum(c.period)} · ${cl(c.class_name)}</div></li>`).join('')}</ul>` : empty('لا يوجد تأمين بعد')}</section>` : `<section class="card"><h2>كيف يُختار المؤمّن؟</h2><p class="small">الأقل تأمينًا منذ بداية الفصل أولًا، من المتفرغين في تلك الحصة. ترى ترتيبك بين زملائك، وأسماؤهم مخفية.</p></section>`}
     </div></div>`;
 }
 
@@ -947,6 +1024,37 @@ async function vAccount() {
 FORM.profile = async (f, d) => { S.me = { ...S.me, ...(await store.updateProfile(S.me.id, { full_name: d.full_name.trim(), subject: d.subject.trim() })) }; whoBox(); toast('حُفظت بياناتك'); };
 FORM.password = async (f, d) => { if (d.pw !== d.pw2) throw new Error('كلمتا المرور غير متطابقتين'); await store.changePassword(d.pw); f.reset(); toast('تم تغيير كلمة المرور'); };
 
+/* ============================== سجلي الشهري ============================== */
+async function vRecord() {
+  const t = today(); S.recMonth = S.recMonth || t.slice(0, 7);
+  const { from, to } = U.monthRange(S.recMonth), s = S.settings, me = S.me.id;
+  const [att, abs, lv, cov] = await Promise.all([store.attendance({ from, to }), store.absences({ from, to }), store.leaves({ from, to }), store.coverage({ from, to })]);
+  const days = []; for (let d = from; d <= to && d <= t; d = U.addDays(d, 1)) if (U.isSchoolDay(d)) days.push(d);
+  const a = att.filter(x => x.teacher_id === me);
+  const absDays = new Set(a.filter(x => x.status === 'absent').map(x => x.day));
+  abs.filter(x => x.teacher_id === me).forEach(x => days.forEach(d => { if (d >= x.from_day && d <= x.to_day) absDays.add(d); }));
+  const late = a.filter(x => x.status === 'late');
+  const lateMin = late.reduce((n, x) => n + Math.max(0, U.toMin(U.bhParts(new Date(x.checked_in_at)).time) - U.toMin(s.checkin_deadline)), 0);
+  const l = lv.filter(x => x.teacher_id === me && x.status === 'approved');
+  const c = cov.filter(x => x.covering_teacher_id === me && x.status !== 'declined');
+  const monthName = new Intl.DateTimeFormat('ar-BH', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(from + 'T12:00:00Z'));
+  const cell = (n, label, cls = '') => `<div class="stat ${cls}"><b>${arNum(n)}</b><span>${label}</span></div>`;
+  return `<div class="wrap narrow">
+    <div class="head"><div><h1>سجلي · ${esc(monthName)}</h1><p>${arNum(days.length)} يوم دوام حتى الآن</p></div>
+      <input type="month" value="${S.recMonth}" data-live="rec-month" aria-label="الشهر" style="width:auto"></div>
+    <div class="stats">
+      ${cell(a.filter(x => x.status === 'present').length, 'في الموعد', 'ok')}
+      ${cell(late.length, `تأخر${lateMin ? ` (${arNum(lateMin)} دقيقة)` : ''}`, late.length ? 'late' : '')}
+      ${cell(absDays.size, 'غياب', absDays.size ? 'bad' : '')}
+      ${cell(Math.round(l.reduce((n, x) => n + U.minutesBetween(x.from_time, x.to_time), 0) / 6) / 10, 'ساعات استئذان')}
+      ${cell(c.length, 'حصص أمّنتها', 'info')}
+    </div>
+    ${late.length ? `<section class="card"><h2>أيام التأخير</h2><ul class="items small">${late.map(x => `<li><div class="top-line"><b>${esc(fmtDayShort(x.day))}</b><span>${esc(fmtTime(U.bhParts(new Date(x.checked_in_at)).time))}</span></div>${x.note ? `<div class="muted">${esc(x.note)}</div>` : ''}</li>`).join('')}</ul></section>` : ''}
+    <p class="small muted">هذا سجلك أنت فقط، ولا يراه زملاؤك.</p>
+  </div>`;
+}
+LIVE['rec-month'] = el => { if (el.value) { S.recMonth = el.value; refresh(); } };
+
 /* ============================== التنبيهات ============================== */
 function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); } catch { } }
@@ -1019,7 +1127,13 @@ async function boot() {
     if (S.me?.status === 'active') { S.settings = await store.settings(); setProfiles(await store.profiles()); }
   } catch (e) { console.error(e); S.me = null; }
   window.addEventListener('hashchange', () => render());
-  registerSW();
+  // الرجوع للتطبيق بعد غياب دقيقة أو أكثر: تحديث صفحتي/اليوم بهدوء حتى لا تبقى بيانات قديمة
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (hiddenAt && Date.now() - hiddenAt > 60000 && S.me?.status === 'active' && ['home', 'today'].includes(route() || (isMgr() ? 'today' : 'home'))) refresh();
+  });
+  registerSW(go);
   setInterval(tick, 1000);
   render();
 }

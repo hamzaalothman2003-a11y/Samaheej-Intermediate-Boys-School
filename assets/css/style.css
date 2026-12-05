@@ -164,6 +164,36 @@ tr.me td { background: var(--red-soft); }
 .page-tabs a { flex: 1; text-align: center; font-weight: 600; padding: 10px; border-radius: 9px; color: var(--muted); text-decoration: none; }
 .page-tabs a[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
 details > summary { cursor: pointer; }
+.arrive { text-align: center; }
+.arrive p { margin: 0; }
+.arrived { display: flex; align-items: center; justify-content: center; gap: 12px; text-align: start; }
+.arrived .tick { width: 44px; height: 44px; border-radius: 50%; background: var(--ok); color: #fff; display: grid; place-items: center; font-size: 22px; font-weight: 700; }
+.arrived b { font-size: 20px; }
+.link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--red-ink, var(--red)); text-decoration: underline; cursor: pointer; }
+.nownext { display: grid; gap: 10px; }
+.nn { display: grid; grid-template-columns: 70px 1fr; gap: 4px 10px; align-items: baseline; }
+.nn > span { color: var(--muted); font-size: 14px; }
+.nn > b { font-size: 18px; }
+.nn > small { grid-column: 2; color: var(--muted); }
+.nn.now > b { color: var(--red); }
+.today-list { margin-top: 10px; }
+.today-list summary { color: var(--muted); font-size: 14px; }
+.turn { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: center; }
+.turn-n { text-align: center; min-width: 84px; }
+.turn-n b { display: block; font-size: 36px; line-height: 1; }
+.turn-n span { font-size: 12px; color: var(--muted); }
+.quick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 12px; }
+.quick .btn { min-height: 54px; font-size: 18px; justify-content: center; }
+.quick-links { display: flex; flex-wrap: wrap; gap: 8px 18px; justify-content: center; }
+.quick-links a { color: var(--muted); }
+.quick-links .link-btn { color: var(--muted); }
+.nav .back { font-weight: 600; }
+.lbl { display: block; font-weight: 600; margin-bottom: 6px; }
+.pchips { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.pchip { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 12px; padding: 8px 0; font: inherit; cursor: pointer; display: grid; gap: 2px; }
+.pchip b { font-size: 18px; } .pchip small { font-size: 11px; color: var(--muted); }
+.pchip[aria-pressed="true"] { background: var(--red); border-color: var(--red); color: #fff; }
+.pchip[aria-pressed="true"] small { color: #fff; opacity: .85; }
 .push-card { position: relative; padding-inline-end: 48px; }
 .push-card p { margin: 0; }
 .push-x { position: absolute; inset-inline-end: 10px; top: 10px; }

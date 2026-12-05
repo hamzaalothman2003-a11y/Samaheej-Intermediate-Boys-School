@@ -463,7 +463,75 @@ drop trigger if exists push_coverage on public.coverage;
 create trigger push_coverage after insert on public.coverage for each row execute function public.push_event();
 drop trigger if exists push_leave on public.leave_requests;
 create trigger push_leave after insert or update of status on public.leave_requests for each row execute function public.push_event();
--- دالة الإرسال تعمل بدور service_role: صلاحيات صريحة (الدور غير موجود خارج Supabase)
+
+-- =====================================================================
+--  تجربة المعلم (الإصدار 1.3)
+--  سبب التأخير · ملاحظات المعلمين للإدارة · خصوصية أسباب الاعتذار · تذكير المساء
+-- =====================================================================
+
+-- سبب التأخير: يكتبه المعلم لسجل تأخيره اليوم فقط، ولا يغيّر سببًا كتبته الإدارة
+create or replace function public.set_late_note(p_note text) returns void
+language plpgsql security definer set search_path = public as $$
+declare n text := btrim(coalesce(p_note, ''));
+begin
+  if not is_active() then raise exception 'الحساب غير مفعّل'; end if;
+  if char_length(n) < 3 then raise exception 'اكتب السبب'; end if;
+  if char_length(n) > 200 then raise exception 'السبب طويل، اختصره'; end if;
+  update attendance set note = n
+   where teacher_id = auth.uid() and day = bh_today() and status = 'late' and coalesce(note, '') = '';
+  if not found then raise exception 'لا يوجد تأخير اليوم بانتظار سببه'; end if;
+end $$;
+grant execute on function public.set_late_note(text) to authenticated;
+
+-- ملاحظات المعلمين للإدارة (مثل: "جدولي فيه غلط")؛ المعلم يرى ملاحظاته، والإدارة ترى الكل وتغلقها
+create table if not exists public.teacher_notes (
+  id          bigint generated always as identity primary key,
+  teacher_id  uuid not null default auth.uid() references public.profiles(id) on delete cascade,
+  body        text not null check (char_length(body) between 3 and 500),
+  done        boolean not null default false,
+  created_at  timestamptz not null default now()
+);
+alter table public.teacher_notes enable row level security;
+create policy notes_read    on public.teacher_notes for select using (teacher_id = auth.uid() or is_manager());
+create policy notes_ins     on public.teacher_notes for insert with check (teacher_id = auth.uid() and is_active() and not done);
+create policy notes_mgr_upd on public.teacher_notes for update using (is_manager()) with check (is_manager());
+create policy notes_mgr_del on public.teacher_notes for delete using (is_manager());
+grant select, insert, delete on public.teacher_notes to authenticated;
+revoke update on public.teacher_notes from authenticated;
+grant update (done) on public.teacher_notes to authenticated;
+
+-- سبب الاعتذار عن التأمين للإدارة فقط: لا يقرأ أحد عمود decline_reason مباشرة،
+-- والإدارة تقرؤه عبر coverage_reasons (والمعلم يرى أسبابه هو فقط)
+revoke select on public.coverage from anon, authenticated;
+grant select (id, day, period, class_name, subject, absent_teacher_id, covering_teacher_id,
+              status, reason, plan, assigned_by, created_at, responded_at) on public.coverage to authenticated;
+create or replace function public.coverage_reasons(p_from date default null)
+returns table (id bigint, decline_reason text)
+language sql stable security definer set search_path = public as $$
+  select c.id, c.decline_reason from coverage c
+   where is_active() and (is_manager() or c.covering_teacher_id = auth.uid())
+     and c.status = 'declined' and coalesce(c.decline_reason, '') <> ''
+     and (p_from is null or c.day >= p_from)
+$$;
+revoke execute on function public.coverage_reasons(date) from public, anon;
+grant execute on function public.coverage_reasons(date) to authenticated;
+
+-- تذكير المساء: 8 مساءً بتوقيت البحرين (17:00 UTC) في الليالي التي يليها يوم دوام (السبت إلى الأربعاء)
+-- يحتاج pg_cron و pg_net (متوفرتان في Supabase). إعادة التشغيل تستبدل المهمة نفسها ولا تكررها.
+do $$ begin
+  create extension if not exists pg_cron with schema pg_catalog;
+  execute 'grant usage on schema cron to postgres';
+  execute 'grant all privileges on all tables in schema cron to postgres';
+  perform cron.schedule('evening-reminder', '0 17 * * 0,1,2,3,6', $job$
+    select net.http_post(url := s.notify_url, body := '{"type":"evening"}'::jsonb,
+                         headers := '{"Content-Type":"application/json"}'::jsonb, timeout_milliseconds := 30000)
+      from public.settings s where s.id = 1 and coalesce(s.notify_url, '') <> ''
+  $job$);
+exception when others then raise notice 'تذكير المساء غير متوفر هنا: %', sqlerrm;
+end $$;
+
+-- منح أخيرة: التسلسلات للمستخدمين، وكل الجداول لدالة الإرسال (service_role غير موجود خارج Supabase)
+grant usage, select on all sequences in schema public to authenticated;
 do $$ begin
   execute 'grant usage on schema public to service_role';
   execute 'grant select, insert, update, delete on all tables in schema public to service_role';

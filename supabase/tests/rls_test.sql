@@ -141,4 +141,80 @@ insert into leave_requests (teacher_id, day, from_time, to_time, reason)
 reset role;
 update settings set notify_url = null;
 
+-- سبب التأخير: المعلم يكتبه لتأخيره اليوم فقط، ولا يغيّر سببًا مكتوبًا
+insert into attendance (teacher_id, day, status, checked_in_at)
+  values ('00000000-0000-0000-0000-000000000002', bh_today(), 'late', now());
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000002');
+do $$ begin
+  begin perform set_late_note('x'); raise exception 'short note accepted';
+  exception when others then if sqlerrm like '%accepted%' then raise; end if; end;
+end $$;
+select set_late_note('زحمة طريق');
+do $$ begin
+  assert (select note from attendance where teacher_id = auth.uid() and day = bh_today()) = 'زحمة طريق', 'late note saved';
+  begin perform set_late_note('سبب آخر'); raise exception 'note overwritten';
+  exception when others then if sqlerrm like '%overwritten%' then raise; end if; end;
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000003');
+do $$ begin
+  begin perform set_late_note('زحمة طريق'); raise exception 'note without late record';
+  exception when others then if sqlerrm like '%without late%' then raise; end if; end;
+end $$;
+reset role;
+
+-- ملاحظات المعلمين: المعلم يرسل ويرى ملاحظاته فقط، والإدارة تغلقها
+insert into teacher_notes (teacher_id, body) values ('00000000-0000-0000-0000-000000000001', 'ملاحظة معلم آخر');
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000002');
+insert into teacher_notes (body) values ('جدولي فيه غلط: الحصة 3 يوم الأحد');
+do $$ begin
+  assert (select count(*) from teacher_notes) = 1, 'teacher sees only own note';
+  assert (select teacher_id from teacher_notes) = auth.uid(), 'note owner defaults to self';
+  begin insert into teacher_notes (teacher_id, body) values ('00000000-0000-0000-0000-000000000001', 'باسم غيري'); raise exception 'note as other';
+  exception when insufficient_privilege or check_violation then null; end;
+  update teacher_notes set done = true;
+  assert not (select done from teacher_notes), 'teacher closed own note';
+  begin update teacher_notes set body = 'تعديل'; raise exception 'body editable';
+  exception when insufficient_privilege then null; end;
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000003');
+do $$ begin assert (select count(*) from teacher_notes) = 2, 'deputy sees all notes'; end $$;
+update teacher_notes set done = true;
+reset role;
+do $$ begin assert (select bool_and(done) from teacher_notes), 'deputy closed notes'; end $$;
+
+-- أسباب الاعتذار: لا تُقرأ مباشرة؛ الإدارة تقرؤها عبر الدالة، والمعلم يرى أسبابه هو فقط
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000003');
+insert into coverage (day, period, class_name, absent_teacher_id, covering_teacher_id)
+  values (current_date, 2, '6ب4', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002');
+select pg_temp.as_user('00000000-0000-0000-0000-000000000002');
+select status from respond_coverage((select max(id) from coverage), false, 'ظرف طارئ');
+do $$ begin
+  begin perform decline_reason from coverage; raise exception 'reason column readable';
+  exception when insufficient_privilege then null; end;
+  begin perform * from coverage; raise exception 'select star allowed';
+  exception when insufficient_privilege then null; end;
+  perform id, day, period, class_name, subject, absent_teacher_id, covering_teacher_id,
+          status, reason, plan, assigned_by, created_at, responded_at from coverage;
+  assert (select count(*) from coverage) = 2, 'teacher still sees all coverage rows';
+  assert (select count(*) from coverage_reasons()) = 1, 'teacher sees only own reason';
+  assert (select decline_reason from coverage_reasons()) = 'ظرف طارئ', 'own reason text';
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000003');
+do $$ begin
+  assert (select count(*) from coverage_reasons()) = 2, 'deputy reads all reasons';
+  assert (select count(*) from coverage_reasons(current_date + 1)) = 0, 'reasons date filter';
+end $$;
+delete from coverage where id = (select max(id) from coverage);
+do $$ begin assert (select count(*) from coverage) = 1, 'deputy deletes coverage'; end $$;
+reset role;
+set role anon;
+do $$ begin
+  begin perform coverage_reasons(); raise exception 'anon read reasons';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
 select 'ALL RLS TESTS PASSED' as result;

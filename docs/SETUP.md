@@ -78,6 +78,16 @@ window.SCHOOL_CONFIG = {
 
 اشترِ نطاقًا مثل `samaheej-school.com` (حوالي ١٠ دولارات سنويًا)، ثم أضفه في **Settings → Pages → Custom domain**، واتبع تعليمات GitHub لإعداد DNS.
 
+## ٩. تنبيهات الجوال (اختياري)
+
+ترسلها دالة صغيرة في Supabase اسمها `notify`، ولا تحتاج أي مفتاح يُكتب يدويًا.
+
+1. من **Edge Functions** أنشئ دالة اسمها `notify` بمحتوى المجلد `supabase/functions/notify` (الملفان `index.ts` و`webpush.js`)، وأوقف خيار **Verify JWT** لأنها تتحقق من الطلبات بنفسها.
+2. في **SQL Editor** ضع رابط الدالة في الإعدادات:
+   `update settings set notify_url = 'https://xxxxxxxx.supabase.co/functions/v1/notify';`
+3. شغّل `supabase/schema.sql` مرة أخرى. يفعّل ذلك **تذكير المساء**: الساعة ٨ مساءً قبل كل يوم دوام تصل كل معلم حصصه غدًا والتأمين المطلوب منه. للتأكد: `select jobname, schedule from cron.job;`
+4. كل معلم يفعّل التنبيهات من جواله (في الآيفون: أضف الموقع إلى الشاشة الرئيسية أولًا).
+
 ## أسئلة شائعة
 
 **معلم نسي كلمة المرور؟** من صفحة **المعلمون** اضغط **كلمة مرور** بجانب اسمه وأعطه كلمة جديدة.

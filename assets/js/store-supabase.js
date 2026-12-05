@@ -15,6 +15,7 @@ export function createSupabaseStore(cfg) {
   const ok = ({ data, error }) => { if (error) throw error; return data; };
   const range = (q, col, f) => { if (f?.from) q = q.gte(col, f.from); if (f?.to) q = q.lte(col, f.to); return q; };
   const t = s => s ? s.slice(0, 5) : s;
+  const COV_COLS = 'id,day,period,class_name,subject,absent_teacher_id,covering_teacher_id,status,reason,plan,assigned_by,created_at,responded_at';
 
   return {
     mode: 'live',
@@ -77,7 +78,13 @@ export function createSupabaseStore(cfg) {
       for (let i = 0; i < rows.length; i += 500) ok(await sb.from('timetable').insert(rows.slice(i, i + 500)));
     },
 
-    coverage: async f => ok(await range(sb.from('coverage').select('*'), 'day', f).order('day', { ascending: false })),
+    // سبب الاعتذار لا يُقرأ مباشرة؛ الإدارة تأخذه من coverage_reasons
+    async coverage(f) {
+      const rows = ok(await range(sb.from('coverage').select(COV_COLS), 'day', f).order('day', { ascending: false }));
+      const { data: rs } = await sb.rpc('coverage_reasons', { p_from: f?.from || null });
+      const m = new Map((rs || []).map(r => [r.id, r.decline_reason]));
+      return rows.map(r => ({ ...r, decline_reason: m.get(r.id) || '' }));
+    },
     async assign(rows) {
       const me = (await sb.auth.getUser()).data.user?.id;
       return ok(await sb.from('coverage').insert(rows.map(r => ({ ...r, assigned_by: me }))));
@@ -104,6 +111,10 @@ export function createSupabaseStore(cfg) {
       if (!r.ok) throw new Error('خدمة التنبيهات غير جاهزة بعد');
       return (await r.json()).publicKey;
     },
+    setLateNote: async note => ok(await sb.rpc('set_late_note', { p_note: note })),
+    notes: async () => ok(await sb.from('teacher_notes').select('*').order('created_at', { ascending: false }).limit(50)),
+    addNote: async body => ok(await sb.from('teacher_notes').insert({ body })),
+    resolveNote: async id => ok(await sb.from('teacher_notes').update({ done: true }).eq('id', id)),
     async testPush() {
       const { data } = await sb.auth.getSession();
       const r = await fetch(`${cfg.supabaseUrl}/functions/v1/notify`, { method: 'POST',
