@@ -23,7 +23,8 @@ const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { sta
 async function db(path: string, init: RequestInit = {}) {
   const r = await fetch(`${URL_}/rest/v1/${path}`, { ...init, headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', ...(init.headers || {}) } });
   if (!r.ok && r.status !== 409) throw new Error(`db ${path}: ${r.status} ${await r.text()}`);
-  return r.status === 204 || r.status === 409 ? null : r.json();
+  const txt = r.status === 409 ? '' : await r.text();
+  return txt ? JSON.parse(txt) : null;
 }
 const one = async (path: string) => (await db(path))?.[0] ?? null;
 
