@@ -896,7 +896,7 @@ async function vReports() {
   S.reportName = monthName;
   return `<div class="wrap">
     <div class="print-only"><h2>${esc(S.settings.school_name)}</h2><p>تقرير الكادر التعليمي · ${esc(monthName)}</p></div>
-    <div class="head"><div><h1>تقرير ${esc(monthName)}</h1><p>${arNum(days.length)} يوم دوام حتى الآن</p></div>
+    <div class="head"><div><h1>تقرير ${esc(monthName)}</h1><p>${U.plural(days.length, 'يوم دوام واحد', 'يوما دوام', 'أيام دوام', 'يوم دوام')} حتى الآن</p></div>
       <div class="row no-print"><input type="month" value="${S.month}" data-live="rep-month" aria-label="الشهر" style="width:auto"><button class="btn" data-act="print">طباعة</button><button class="btn" data-act="csv">تنزيل Excel</button></div></div>
     <section class="card"><div class="scroll"><table class="stack"><thead><tr><th>المعلم</th><th>في الموعد</th><th>تأخر</th><th>غياب</th><th>استئذان</th><th>ساعات الاستئذان</th><th>تأمين</th><th>اعتذار</th></tr></thead><tbody>
       ${rows.map(r => `<tr><td data-l="المعلم"><b>${esc(r.p.full_name)}</b></td><td data-l="في الموعد" class="num">${arNum(r.onTime)}</td><td data-l="تأخر" class="num">${r.late ? `<b style="color:var(--late)">${arNum(r.late)}</b>` : '٠'}</td><td data-l="غياب" class="num">${r.absent ? `<b style="color:var(--bad)">${arNum(r.absent)}</b>` : '٠'}</td><td data-l="استئذان" class="num">${arNum(r.leaves)}</td><td data-l="ساعات الاستئذان" class="num">${arNum(r.leaveH)}</td><td data-l="تأمين" class="num">${arNum(r.cover)}</td><td data-l="اعتذار" class="num">${arNum(r.declined)}</td></tr>`).join('')}
@@ -1040,7 +1040,7 @@ async function vRecord() {
   const monthName = new Intl.DateTimeFormat('ar-BH', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(from + 'T12:00:00Z'));
   const cell = (n, label, cls = '') => `<div class="stat ${cls}"><b>${arNum(n)}</b><span>${label}</span></div>`;
   return `<div class="wrap narrow">
-    <div class="head"><div><h1>سجلي · ${esc(monthName)}</h1><p>${arNum(days.length)} يوم دوام حتى الآن</p></div>
+    <div class="head"><div><h1>سجلي · ${esc(monthName)}</h1><p>${U.plural(days.length, 'يوم دوام واحد', 'يوما دوام', 'أيام دوام', 'يوم دوام')} حتى الآن</p></div>
       <input type="month" value="${S.recMonth}" data-live="rec-month" aria-label="الشهر" style="width:auto"></div>
     <div class="stats">
       ${cell(a.filter(x => x.status === 'present').length, 'في الموعد', 'ok')}
