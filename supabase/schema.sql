@@ -463,3 +463,9 @@ drop trigger if exists push_coverage on public.coverage;
 create trigger push_coverage after insert on public.coverage for each row execute function public.push_event();
 drop trigger if exists push_leave on public.leave_requests;
 create trigger push_leave after insert or update of status on public.leave_requests for each row execute function public.push_event();
+-- دالة الإرسال تعمل بدور service_role: صلاحيات صريحة (الدور غير موجود خارج Supabase)
+do $$ begin
+  execute 'grant usage on schema public to service_role';
+  execute 'grant select, insert, update, delete on all tables in schema public to service_role';
+exception when undefined_object then raise notice 'service_role غير موجود هنا';
+end $$;
