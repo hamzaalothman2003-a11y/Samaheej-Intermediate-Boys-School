@@ -367,6 +367,10 @@ create policy lv_del on public.leave_requests for delete
 create policy lv_decide on public.leave_requests for update
   using (is_manager()) with check (is_manager());
 
+-- صلاحيات الجداول صريحة (لا نعتمد على المنح التلقائي في Supabase)؛ الحماية الفعلية بسياسات RLS أعلاه
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
 grant execute on function public.check_in(text)                      to authenticated;
 grant execute on function public.respond_coverage(bigint,boolean,text) to authenticated;
 grant execute on function public.get_gate_code()                      to authenticated;
