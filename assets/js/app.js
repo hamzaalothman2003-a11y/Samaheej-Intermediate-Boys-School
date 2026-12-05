@@ -998,7 +998,7 @@ function vAbout() {
 async function boot() {
   try { store = (cfg.supabaseUrl && cfg.supabaseAnonKey) ? createSupabaseStore(cfg) : createDemoStore(); }
   catch (e) { main().innerHTML = `<div class="wrap"><div class="card">${empty('تعذر الاتصال بقاعدة البيانات', U.errText(e))}</div></div>`; return; }
-  $('#ver').textContent = 'الإصدار ' + VERSION;
+  $('#ver').textContent = 'رقم الإصدار: ' + VERSION;
   if (store.mode === 'demo') {
     const bar = $('#demo-bar'), c = store.clock();
     bar.hidden = false;
