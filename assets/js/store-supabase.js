@@ -104,6 +104,12 @@ export function createSupabaseStore(cfg) {
       if (!r.ok) throw new Error('خدمة التنبيهات غير جاهزة بعد');
       return (await r.json()).publicKey;
     },
+    async testPush() {
+      const { data } = await sb.auth.getSession();
+      const r = await fetch(`${cfg.supabaseUrl}/functions/v1/notify`, { method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session?.access_token || ''}` }, body: JSON.stringify({ type: 'test' }) });
+      return r.json();
+    },
     savePush: async (endpoint, p256dh, auth) => ok(await sb.rpc('save_push_subscription', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth })),
     removePush: async endpoint => ok(await sb.from('push_subscriptions').delete().eq('endpoint', endpoint)),
 

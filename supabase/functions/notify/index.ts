@@ -8,6 +8,7 @@
  *   coverage       تكليف بتأمين ← المعلم المؤمّن
  *   leave_new      طلب استئذان ← المدير المساعد ومدير المدرسة
  *   leave_decided  قرار الاستئذان ← المعلم
+ *   test           تنبيه تجريبي ← المستخدم نفسه فقط (بجلسة دخوله)
  * الدالة تقرأ السجل بنفسها من قاعدة البيانات ولا تثق بمحتوى الطلب، وكل تنبيه يُرسل مرة واحدة فقط.
  * لا تحتاج أي مفتاح يُكتب يدويًا: تستخدم مفتاح الخادم الذي توفره Supabase تلقائيًا للدالة.
  */
@@ -16,7 +17,7 @@ import { generateVapidKeys, sendPush } from './webpush.js';
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const SUBJECT = Deno.env.get('PUSH_SUBJECT') || 'https://hamzaalothman2003-a11y.github.io/Samaheej-Intermediate-Boys-School/';
-const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, authorization', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 
 /** طلب PostgREST بمفتاح الخادم */
@@ -80,6 +81,16 @@ Deno.serve(async req => {
     if (req.method === 'GET') return json({ publicKey: (await vapid()).publicKey });
     if (req.method !== 'POST') return json({ error: 'method' }, 405);
     const { type, id } = await req.json();
+    if (type === 'test') {
+      const u = await fetch(`${URL_}/auth/v1/user`, { headers: { apikey: KEY, Authorization: req.headers.get('Authorization') || '' } });
+      if (!u.ok) return json({ error: 'سجّل الدخول أولًا' }, 401);
+      const me = (await u.json()).id;
+      const subs = await db(`push_subscriptions?user_id=eq.${me}&select=endpoint,p256dh,auth`);
+      const v = await vapid();
+      const sts = await Promise.all(subs.map((s: { endpoint: string; p256dh: string; auth: string }) =>
+        sendPush(s, JSON.stringify({ title: 'مدرسة سماهيج', body: 'التنبيهات تعمل على هذا الجهاز ✓', url: '#account', tag: 'test' }), v, SUBJECT).catch(() => 0)));
+      return json({ sent: sts.filter(x => x && x < 300).length, devices: subs.length, statuses: sts });
+    }
     if (!['coverage', 'leave_new', 'leave_decided'].includes(type) || !Number.isInteger(id)) return json({ error: 'bad request' }, 400);
     const msg = await build(type, id);
     if (!msg || !msg.to.length) return json({ sent: 0 });

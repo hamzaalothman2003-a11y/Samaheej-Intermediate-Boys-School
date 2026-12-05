@@ -6,12 +6,12 @@
  * GitHub: hamzaalothman2003-a11y · مملكة البحرين · 2026
  * MIT © 2026 حمزة محمد بشير نظير
  */
-import { createSupabaseStore } from './store-supabase.js';
+import { createSupabaseStore } from './store-supabase.js?v=1.6';
 import { createDemoStore } from './store-demo.js';
 import * as U from './util.js';
 import { needsFor, candidates, autoPlan, tally, absentOn, leavePeriodsOn } from './fair.js';
 import { parseAsc, matchProfile } from './asc.js';
-import { registerSW, pushState, enablePush, disablePush } from './push.js';
+import { registerSW, pushState, enablePush, disablePush } from './push.js?v=1.6';
 
 const { esc, fmtTime, fmtDay, fmtDayShort, arNum } = U;
 export const VERSION = '1.2.0';
@@ -954,7 +954,7 @@ async function pushControls(full) {
   if (store.mode === 'demo') return full ? '<p class="muted">تعمل في الموقع الحقيقي فقط.</p>' : '';
   const st = await pushState().catch(() => 'unsupported');
   const what = isMgr() ? 'طلبات الاستئذان والتأمين' : 'التأمين وقرار الاستئذان';
-  if (st === 'on') return full ? `<p>${badge('b-ok', 'مفعّلة')} يصلك ${what} على هذا الجهاز.</p><button class="btn sm ghost" data-act="push-off">إيقاف</button>` : '';
+  if (st === 'on') return full ? `<p>${badge('b-ok', 'مفعّلة')} يصلك ${what} على هذا الجهاز.</p><div class="row"><button class="btn sm" data-act="push-test">تنبيه تجريبي</button><button class="btn sm ghost" data-act="push-off">إيقاف</button></div>` : '';
   if (st === 'ios-install') return `<p>لتصلك التنبيهات على الآيفون: اضغط زر <b>المشاركة</b> ثم <b>إضافة إلى الشاشة الرئيسية</b>، وافتح الموقع من أيقونته.</p>`;
   if (st === 'denied') return full ? '<p class="muted">التنبيهات ممنوعة في إعدادات المتصفح لهذا الموقع.</p>' : '';
   if (st === 'unsupported') return full ? '<p class="muted">هذا المتصفح لا يدعم التنبيهات.</p>' : '';
@@ -967,6 +967,7 @@ async function pushCard() {
 }
 ACT['push-on'] = async () => { await enablePush(store); toast('تم تفعيل التنبيهات'); refresh(); };
 ACT['push-off'] = async () => { await disablePush(store); toast('أُوقفت التنبيهات على هذا الجهاز'); refresh(); };
+ACT['push-test'] = async () => { const r = await store.testPush(); toast(r.sent ? 'أُرسل. سيصلك خلال ثوانٍ' : (r.error || 'لم يُرسل. أوقف التنبيهات وفعّلها من جديد'), !r.sent); };
 ACT['push-hide'] = () => { lsSet('push-hide', S.me.id); refresh(); };
 
 /* ============================== عن النظام ============================== */
