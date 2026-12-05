@@ -121,6 +121,13 @@ create table if not exists public.coverage (
 create index if not exists coverage_day_idx on public.coverage(day);
 alter table public.coverage add column if not exists plan text default '';
 
+-- حذف حساب (معلم انتقل مثلًا) لا يتعطل بسبب سجلات سجّلها هو: يبقى السجل ويُفرّغ اسم المسجِّل
+alter table public.attendance     drop constraint if exists attendance_recorded_by_fkey;
+alter table public.attendance     add  constraint attendance_recorded_by_fkey foreign key (recorded_by) references public.profiles(id) on delete set null;
+alter table public.coverage       drop constraint if exists coverage_assigned_by_fkey;
+alter table public.coverage       add  constraint coverage_assigned_by_fkey foreign key (assigned_by) references public.profiles(id) on delete set null;
+
+
 -- ---------- الاستئذان ----------
 create table if not exists public.leave_requests (
   id            bigint generated always as identity primary key,
@@ -137,6 +144,8 @@ create table if not exists public.leave_requests (
   created_at    timestamptz not null default now(),
   check (to_time > from_time)
 );
+alter table public.leave_requests drop constraint if exists leave_requests_decided_by_fkey;
+alter table public.leave_requests add  constraint leave_requests_decided_by_fkey foreign key (decided_by) references public.profiles(id) on delete set null;
 
 -- =====================================================================
 --  دوال مساعدة
