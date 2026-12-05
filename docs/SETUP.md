@@ -38,7 +38,7 @@ window.SCHOOL_CONFIG = {
 
 1. في المستودع على GitHub: **Settings → Pages**.
 2. **Source:** Deploy from a branch · **Branch:** `main` · المجلد `/ (root)` ثم **Save**.
-3. بعد دقيقة يظهر الرابط، مثل: `https://hamzaalothman2003-a11y.github.io/samaheej-school/`
+3. بعد دقيقة يظهر الرابط، مثل: `https://hamzaalothman2003-a11y.github.io/Samaheej-Intermediate-Boys-School/`
 
 > GitHub Pages المجاني يحتاج أن يكون المستودع **عامًا (Public)**. هذا آمن لأن الكود لا يحتوي أي سر، وكونه عامًا يُظهر للجميع أن النظام من بنائك وتاريخ كل تعديل فيه.
 
