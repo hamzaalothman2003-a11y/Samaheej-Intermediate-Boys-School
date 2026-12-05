@@ -387,3 +387,79 @@ grant execute on function public.rotate_gate_code()                   to authent
 grant execute on function public.get_live_gate_code()                 to authenticated;
 revoke execute on function public.gate_window_code(text,bigint)       from public, anon, authenticated;
 grant execute on function public.admin_set_password(uuid,text)        to authenticated;
+
+-- =====================================================================
+--  تنبيهات الجوال (Web Push)
+--  التكليف بالتأمين ← المعلم المؤمّن · طلب استئذان ← الإدارة · قرار الاستئذان ← المعلم
+--  الإرسال من دالة Supabase Edge Function اسمها notify (supabase/functions/notify)
+-- =====================================================================
+do $$ begin create extension if not exists pg_net with schema extensions;
+exception when others then raise notice 'pg_net غير متوفر هنا؛ التنبيهات معطلة'; end $$;
+
+-- رابط دالة الإرسال؛ فارغ = التنبيهات معطلة
+alter table public.settings add column if not exists notify_url text;
+
+-- اشتراك كل جهاز (المتصفح) في التنبيهات
+create table if not exists public.push_subscriptions (
+  endpoint    text primary key,
+  user_id     uuid not null references public.profiles(id) on delete cascade,
+  p256dh      text not null,
+  auth        text not null,
+  created_at  timestamptz not null default now()
+);
+-- مفاتيح VAPID (تولّدها الدالة أول مرة) وسجل ما أُرسل حتى لا يتكرر التنبيه: للخادم فقط
+create table if not exists public.push_vapid (
+  id          int primary key default 1 check (id = 1),
+  public_key  text not null,
+  private_jwk jsonb not null
+);
+create table if not exists public.push_log (
+  kind     text not null,
+  ref      bigint not null,
+  sent_at  timestamptz not null default now(),
+  primary key (kind, ref)
+);
+alter table public.push_subscriptions enable row level security;
+alter table public.push_vapid         enable row level security;
+alter table public.push_log           enable row level security;
+create policy push_own_read on public.push_subscriptions for select using (user_id = auth.uid());
+create policy push_own_del  on public.push_subscriptions for delete using (user_id = auth.uid());
+revoke all on public.push_vapid, public.push_log from anon, authenticated;
+revoke insert, update on public.push_subscriptions from anon, authenticated;
+
+-- حفظ اشتراك الجهاز للمستخدم الحالي (الجهاز المشترك ينتقل لآخر من سجّل عليه)
+create or replace function public.save_push_subscription(p_endpoint text, p_p256dh text, p_auth text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not is_active() then raise exception 'الحساب غير مفعّل'; end if;
+  if p_endpoint !~ '^https://' or char_length(p_endpoint) > 1000 then raise exception 'اشتراك غير صالح'; end if;
+  insert into push_subscriptions (endpoint, user_id, p256dh, auth) values (p_endpoint, auth.uid(), p_p256dh, p_auth)
+  on conflict (endpoint) do update set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, created_at = now();
+end $$;
+grant execute on function public.save_push_subscription(text,text,text) to authenticated;
+
+-- إطلاق التنبيه بعد الحفظ؛ أي خطأ في التنبيه لا يعطّل العملية الأصلية
+create or replace function public.push_event() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare url text; kind text;
+begin
+  select notify_url into url from settings where id = 1;
+  if coalesce(url, '') = '' then return new; end if;
+  if tg_table_name = 'coverage' then
+    if new.covering_teacher_id is null or new.status <> 'assigned' then return new; end if;
+    kind := 'coverage';
+  elsif tg_op = 'INSERT' then kind := 'leave_new';
+  elsif old.status = 'pending' and new.status <> 'pending' then kind := 'leave_decided';
+  else return new;
+  end if;
+  begin
+    perform net.http_post(url := url, body := jsonb_build_object('type', kind, 'id', new.id),
+                          headers := '{"Content-Type":"application/json"}'::jsonb);
+  exception when others then raise notice 'تعذر إطلاق التنبيه: %', sqlerrm;
+  end;
+  return new;
+end $$;
+drop trigger if exists push_coverage on public.coverage;
+create trigger push_coverage after insert on public.coverage for each row execute function public.push_event();
+drop trigger if exists push_leave on public.leave_requests;
+create trigger push_leave after insert or update of status on public.leave_requests for each row execute function public.push_event();

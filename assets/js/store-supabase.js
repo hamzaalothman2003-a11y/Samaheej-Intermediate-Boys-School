@@ -99,6 +99,14 @@ export function createSupabaseStore(cfg) {
       }).eq('id', id));
     },
 
+    async pushKey() {
+      const r = await fetch(`${cfg.supabaseUrl}/functions/v1/notify`);
+      if (!r.ok) throw new Error('خدمة التنبيهات غير جاهزة بعد');
+      return (await r.json()).publicKey;
+    },
+    savePush: async (endpoint, p256dh, auth) => ok(await sb.rpc('save_push_subscription', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth })),
+    removePush: async endpoint => ok(await sb.from('push_subscriptions').delete().eq('endpoint', endpoint)),
+
     gateCode: async () => ok(await sb.rpc('get_gate_code')),
     liveGateCode: async () => ok(await sb.rpc('get_live_gate_code')),
     rotateGate: async () => ok(await sb.rpc('rotate_gate_code'))

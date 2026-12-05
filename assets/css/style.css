@@ -164,6 +164,9 @@ tr.me td { background: var(--red-soft); }
 .page-tabs a { flex: 1; text-align: center; font-weight: 600; padding: 10px; border-radius: 9px; color: var(--muted); text-decoration: none; }
 .page-tabs a[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
 details > summary { cursor: pointer; }
+.push-card { position: relative; padding-inline-end: 48px; }
+.push-card p { margin: 0; }
+.push-x { position: absolute; inset-inline-end: 10px; top: 10px; }
 .login h1 { font-size: clamp(30px, 5vw, 46px); }
 .promise { list-style: none; padding: 0; margin: 20px 0 0; display: grid; gap: 14px; }
 .promise li { display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: start; }

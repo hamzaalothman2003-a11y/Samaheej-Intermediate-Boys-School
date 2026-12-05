@@ -113,4 +113,32 @@ select pg_temp.as_user('00000000-0000-0000-0000-000000000003');
 do $$ begin assert length(get_live_gate_code()->>'code') = 6, 'deputy reads live code'; end $$;
 reset role;
 
+-- تنبيهات الجوال: كل مستخدم يرى اشتراكاته فقط، والمفاتيح للخادم فقط
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000002');
+select save_push_subscription('https://push.example/ali', 'k1', 'a1');
+do $$ begin
+  assert (select count(*) from push_subscriptions) = 1, 'teacher sees own subscription';
+  begin perform * from push_vapid; raise exception 'vapid readable';
+  exception when insufficient_privilege then null; end;
+  begin insert into push_subscriptions values ('https://x', auth.uid(), 'a', 'b'); raise exception 'direct insert allowed';
+  exception when insufficient_privilege then null; end;
+  begin perform save_push_subscription('http://insecure', 'a', 'b'); raise exception 'insecure endpoint accepted';
+  exception when others then if sqlerrm like '%accepted%' then raise; end if; end;
+end $$;
+-- نفس الجهاز يسجّل عليه حسام: الاشتراك ينتقل له، وعلي لا يراه
+select pg_temp.as_user('00000000-0000-0000-0000-000000000003');
+select save_push_subscription('https://push.example/ali', 'k2', 'a2');
+select pg_temp.as_user('00000000-0000-0000-0000-000000000002');
+do $$ begin assert (select count(*) from push_subscriptions) = 0, 'shared device moved to last user'; end $$;
+reset role;
+-- رابط الإرسال مضبوط والإضافة غير متوفرة هنا: الحفظ لا يتعطل
+update settings set notify_url = 'https://example.invalid/notify';
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000002');
+insert into leave_requests (teacher_id, day, from_time, to_time, reason)
+  values (auth.uid(), current_date + 1, '11:45', '13:15', 'اختبار التنبيه');
+reset role;
+update settings set notify_url = null;
+
 select 'ALL RLS TESTS PASSED' as result;

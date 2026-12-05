@@ -160,6 +160,8 @@ export function createDemoStore() {
       if (t.role === 'admin' && me().role !== 'admin') fail('كلمة مرور مدير النظام يغيّرها بنفسه');
       t.password = pw; save();
     },
+    async pushKey() { fail('التنبيهات تعمل في الموقع الحقيقي فقط، وليس في النسخة التجريبية'); },
+    async savePush() { }, async removePush() { },
     async deleteProfile(pid) { if (me()?.role !== 'admin') fail('لمدير النظام فقط'); db.profiles = db.profiles.filter(p => p.id !== pid); save(); },
 
     async settings() { return clone(db.settings); },

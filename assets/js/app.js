@@ -11,6 +11,7 @@ import { createDemoStore } from './store-demo.js';
 import * as U from './util.js';
 import { needsFor, candidates, autoPlan, tally, absentOn, leavePeriodsOn } from './fair.js';
 import { parseAsc, matchProfile } from './asc.js';
+import { registerSW, pushState, enablePush, disablePush } from './push.js';
 
 const { esc, fmtTime, fmtDay, fmtDayShort, arNum } = U;
 export const VERSION = '1.2.0';
@@ -201,7 +202,7 @@ document.addEventListener('submit', async e => {
   const el = e.target.closest('[data-live]'); if (el && LIVE[el.dataset.live]) LIVE[el.dataset.live](el, e);
 }));
 ACT.reload = () => render();
-ACT.logout = async () => { await store.signOut(); S.me = null; go('#'); };
+ACT.logout = async () => { await disablePush(store).catch(() => {}); await store.signOut(); S.me = null; go('#'); };
 
 /* ============================== الدخول ============================== */
 function vLogin() {
@@ -342,6 +343,7 @@ async function vHome() {
   return `<div class="wrap narrow">
     <div class="head"><div><h1>${hour < 12 ? 'صباح الخير' : 'مساء الخير'}، ${esc(firstName(S.me.full_name))}</h1><p>${esc(fmtDay(t))}</p></div></div>
     <section class="card"><div class="checkin">${ring}<div>${body}</div></div></section>
+    ${await pushCard()}
     ${covHtml ? `<section class="card attn"><h2>مطلوب منك تأمين</h2>${covHtml}</section>` : ''}
     ${school ? `<section class="card"><h2>حصصك اليوم <a class="small" href="#schedule">الجدول</a></h2>${lessonsHtml}</section>` : ''}
   </div>`;
@@ -403,6 +405,7 @@ async function vToday() {
       <div><h1>لوحة اليوم</h1><p>${esc(fmtDay(day))}${isToday ? '' : ' · ليس اليوم'}</p></div>
       <div class="row no-print"><button class="btn sm" data-act="day-shift" data-n="-1" aria-label="اليوم السابق">→</button><input type="date" value="${day}" data-live="day-pick" aria-label="اختر اليوم" style="width:auto"><button class="btn sm" data-act="day-shift" data-n="1" aria-label="اليوم التالي">←</button>${isToday ? '' : '<button class="btn sm" data-act="day-today">اليوم</button>'}</div>
     </div>
+    ${await pushCard()}
     ${U.isSchoolDay(day) ? `
     ${lanes.wait.length || open ? `<div class="alert ${overdue && lanes.wait.length ? 'bad' : ''}">
       ${lanes.wait.length ? `<div><b>${arNum(lanes.wait.length)}</b> ${overdue ? 'لم يصلوا' : 'لم يسجلوا بعد'}</div>` : ''}
@@ -926,13 +929,15 @@ FORM.settings = async (f, d) => {
 ACT['demo-reset'] = async () => { const r = await ask({ title: 'إعادة ضبط البيانات التجريبية؟', ok: 'إعادة الضبط' }); if (!r) return; store.reset(); location.hash = ''; location.reload(); };
 
 /* ============================== حسابي ============================== */
-function vAccount() {
+async function vAccount() {
+  S.pushHtml = await pushControls(true);
   return `<div class="wrap"><div class="head"><div><h1>حسابي</h1><p dir="ltr" style="text-align:end">@${esc(S.me.username)}</p></div><button class="btn" data-act="logout">تسجيل الخروج</button></div>
     <div class="grid g2">
       <section class="card"><h2>بياناتي</h2><form data-form="profile"><div class="stack-y">
         <div><label for="ac-n">الاسم الكامل</label><input id="ac-n" name="full_name" value="${esc(S.me.full_name)}" required minlength="3" maxlength="80"></div>
         <div><label for="ac-s">المادة</label><input id="ac-s" name="subject" list="subjects" autocomplete="off" value="${esc(S.me.subject || '')}">${U.subjectList()}</div>
         <button class="btn primary" type="submit">حفظ</button><p class="err"></p></div></form></section>
+      <section class="card"><h2>التنبيهات</h2><div id="push-box">${S.pushHtml || ''}</div></section>
       <section class="card"><h2>تغيير كلمة المرور</h2><form data-form="password"><div class="stack-y">
         <div><label for="ac-p">كلمة المرور الجديدة</label><input id="ac-p" type="password" name="pw" required minlength="8" autocomplete="new-password" dir="ltr"></div>
         <div><label for="ac-p2">تأكيدها</label><input id="ac-p2" type="password" name="pw2" required minlength="8" autocomplete="new-password" dir="ltr"></div>
@@ -941,6 +946,28 @@ function vAccount() {
 }
 FORM.profile = async (f, d) => { S.me = { ...S.me, ...(await store.updateProfile(S.me.id, { full_name: d.full_name.trim(), subject: d.subject.trim() })) }; whoBox(); toast('حُفظت بياناتك'); };
 FORM.password = async (f, d) => { if (d.pw !== d.pw2) throw new Error('كلمتا المرور غير متطابقتين'); await store.changePassword(d.pw); f.reset(); toast('تم تغيير كلمة المرور'); };
+
+/* ============================== التنبيهات ============================== */
+function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch { } }
+async function pushControls(full) {
+  if (store.mode === 'demo') return full ? '<p class="muted">تعمل في الموقع الحقيقي فقط.</p>' : '';
+  const st = await pushState().catch(() => 'unsupported');
+  const what = isMgr() ? 'طلبات الاستئذان والتأمين' : 'التأمين وقرار الاستئذان';
+  if (st === 'on') return full ? `<p>${badge('b-ok', 'مفعّلة')} يصلك ${what} على هذا الجهاز.</p><button class="btn sm ghost" data-act="push-off">إيقاف</button>` : '';
+  if (st === 'ios-install') return `<p>لتصلك التنبيهات على الآيفون: اضغط زر <b>المشاركة</b> ثم <b>إضافة إلى الشاشة الرئيسية</b>، وافتح الموقع من أيقونته.</p>`;
+  if (st === 'denied') return full ? '<p class="muted">التنبيهات ممنوعة في إعدادات المتصفح لهذا الموقع.</p>' : '';
+  if (st === 'unsupported') return full ? '<p class="muted">هذا المتصفح لا يدعم التنبيهات.</p>' : '';
+  return `<div class="row"><span>يصلك ${what} على جوالك</span><button class="btn primary sm" data-act="push-on">فعّل التنبيهات</button></div>`;
+}
+async function pushCard() {
+  if (lsGet('push-hide') === S.me.id) return '';
+  const html = await pushControls(false);
+  return html ? `<section class="card push-card">${html}<button class="icon-btn push-x" data-act="push-hide" aria-label="إخفاء">✕</button></section>` : '';
+}
+ACT['push-on'] = async () => { await enablePush(store); toast('تم تفعيل التنبيهات'); refresh(); };
+ACT['push-off'] = async () => { await disablePush(store); toast('أُوقفت التنبيهات على هذا الجهاز'); refresh(); };
+ACT['push-hide'] = () => { lsSet('push-hide', S.me.id); refresh(); };
 
 /* ============================== عن النظام ============================== */
 function vAbout() {
@@ -991,6 +1018,7 @@ async function boot() {
     if (S.me?.status === 'active') { S.settings = await store.settings(); setProfiles(await store.profiles()); }
   } catch (e) { console.error(e); S.me = null; }
   window.addEventListener('hashchange', () => render());
+  registerSW();
   setInterval(tick, 1000);
   render();
 }
