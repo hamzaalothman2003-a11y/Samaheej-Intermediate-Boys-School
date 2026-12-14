@@ -6,15 +6,16 @@
  * GitHub: hamzaalothman2003-a11y · مملكة البحرين · 2026
  * MIT © 2026 حمزة محمد بشير نظير
  */
-import { createSupabaseStore } from './store-supabase.js?v=1.7';
-import { createDemoStore } from './store-demo.js?v=1.7';
-import * as U from './util.js';
-import { needsFor, candidates, autoPlan, tally, absentOn, leavePeriodsOn } from './fair.js';
-import { parseAsc, matchProfile } from './asc.js';
-import { registerSW, pushState, enablePush, disablePush } from './push.js?v=1.7';
+// رقم ?v= على كل ملف: يجبر المتصفح على تحميل النسخة الجديدة بعد كل تحديث (ارفعه في كل الملفات معًا)
+import { createSupabaseStore } from './store-supabase.js?v=1.8';
+import { createDemoStore } from './store-demo.js?v=1.8';
+import * as U from './util.js?v=1.8';
+import { needsFor, candidates, autoPlan, tally, absentOn, leavePeriodsOn } from './fair.js?v=1.8';
+import { parseAsc, matchProfile } from './asc.js?v=1.8';
+import { registerSW, pushState, enablePush, disablePush } from './push.js?v=1.8';
 
 const { esc, fmtTime, fmtDay, fmtDayShort, arNum } = U;
-export const VERSION = '1.3.0';
+export const VERSION = '1.3.1';
 export const AUTHOR = 'حمزة محمد بشير نظير';
 
 document.documentElement.lang = 'ar'; document.documentElement.dir = 'rtl';
@@ -309,7 +310,9 @@ async function doCheckIn(code, fromGate = false) {
   try {
     const rec = await store.checkIn(code);
     sessionSet('gate', null);
-    toast(rec.status === 'late' ? `سُجّل وصولك الساعة ${U.fmtStamp(rec.checked_in_at)} (متأخر)` : `تم تسجيل وصولك الساعة ${U.fmtStamp(rec.checked_in_at)}. صباح الخير`);
+    // سجّلته الإدارة غائبًا قبل وصوله: لا نقول له "تم تسجيل وصولك" وهو ما زال غائبًا في السجل
+    if (rec.status === 'absent') toast('سجّلتك الإدارة غائبًا اليوم، فلم يُسجَّل وصولك. راجع الإدارة لتصحيح السجل', true);
+    else toast(rec.status === 'late' ? `سُجّل وصولك الساعة ${U.fmtStamp(rec.checked_in_at)} (متأخر)` : `تم تسجيل وصولك الساعة ${U.fmtStamp(rec.checked_in_at)}. صباح الخير`);
   } catch (e) { toast(U.errText(e), true); }
   if (fromGate) go('#home'); else refresh();
 }
@@ -574,7 +577,7 @@ ACT.auto = async el => {
   if (!plan.length) { toast('لا يوجد معلمون متاحون للحصص المتبقية', true); return; }
   const needs = new Map(needsFor(day, ctx).map(n => [`${n.period}|${n.absent_teacher_id}`, n]));
   await store.assign(plan.map(p => ({ ...p, plan: needs.get(`${p.period}|${p.absent_teacher_id}`)?.plan || '' })));
-  toast(`كُلّف ${arNum(plan.length)} معلمين${unfilled.length ? ` · ${arNum(unfilled.length)} حصص بلا معلم متاح` : ''}`);
+  toast(`كُلّف ${U.plural(plan.length, 'معلم واحد', 'معلمان', 'معلمين', 'معلمًا')}${unfilled.length ? ` · ${U.plural(unfilled.length, 'حصة واحدة', 'حصتان', 'حصص', 'حصة')} بلا معلم متاح` : ''}`);
   S.covDay = day; if (route() === 'coverage') refresh(); else go('#coverage');
 };
 
@@ -595,7 +598,7 @@ async function vLeaves() {
           <div class="top-line"><b>${esc(nameOf(l.teacher_id))}</b><span class="small muted">${esc(fmtDay(l.day))}</span></div>
           <div>${esc(fmtTime(l.from_time))} إلى ${esc(fmtTime(l.to_time))} <span class="muted small">(${arNum(U.minutesBetween(l.from_time, l.to_time))} دقيقة)</span></div>
           <p class="small" style="margin:4px 0">${esc(l.reason)}</p>
-          <div class="small muted">${a.length ? `يغيب عن ${arNum(a.length)} حصص: ${esc(a.map(c => `${c.period} (${c.class_name})`).join('، '))}` : 'لا توجد عنده حصص في هذا الوقت'} · استأذن هذا الشهر ${arNum(Math.round(m / 6) / 10)} ساعة</div>
+          <div class="small muted">${a.length ? `يغيب عن ${U.plural(a.length, 'حصة واحدة', 'حصتين', 'حصص', 'حصة')}: ${esc(a.map(c => `${c.period} (${c.class_name})`).join('، '))}` : 'لا توجد عنده حصص في هذا الوقت'} · استأذن هذا الشهر ${arNum(Math.round(m / 6) / 10)} ساعة</div>
           <div class="row" style="margin-top:8px"><button class="btn ok sm" data-act="lv-ok" data-id="${esc(l.id)}">موافقة</button><button class="btn sm" data-act="lv-no" data-id="${esc(l.id)}">رفض</button></div></li>`; }).join('')}</ul>` : empty('لا توجد طلبات معلقة')}
       </section>
       <section class="card"><h2>السجل</h2>${history.length ? `<div class="scroll"><table class="stack"><thead><tr><th>المعلم</th><th>اليوم</th><th>الوقت</th><th>القرار</th></tr></thead><tbody>
@@ -605,10 +608,11 @@ async function vLeaves() {
 }
 ACT['lv-ok'] = async el => {
   const lv = (await store.leaves()).find(l => String(l.id) === el.dataset.id);
+  if (!lv) { toast('هذا الطلب لم يعد موجودًا', true); refresh(); return; }
   await store.decideLeave(+el.dataset.id || el.dataset.id, true, '');
   const tt = await store.timetable(), ps = U.periodsInRange(S.settings.periods, lv.from_time, lv.to_time);
   const n = tt.filter(c => c.teacher_id === lv.teacher_id && c.weekday === U.weekday(lv.day) && ps.includes(c.period)).length;
-  toast(n ? `تمت الموافقة. ${arNum(n)} حصص تحتاج تأمينًا وظهرت في صفحة التأمين` : 'تمت الموافقة');
+  toast(n ? `تمت الموافقة. ${n === 1 ? 'حصة واحدة تحتاج تأمينًا وظهرت' : n === 2 ? 'حصتان تحتاجان تأمينًا وظهرتا' : `${U.plural(n, '', '', 'حصص', 'حصة')} تحتاج تأمينًا وظهرت`} في صفحة التأمين` : 'تمت الموافقة');
   S.covDay = lv.day; refresh(); badges();
 };
 ACT['lv-no'] = async el => {
@@ -853,12 +857,12 @@ async function vTeachers() {
     ${pending.length ? `<section class="card" style="border-color:var(--late)"><h2>بانتظار الموافقة ${badge('b-late', arNum(pending.length))}</h2><ul class="items">${pending.map(p => `<li><div class="top-line"><div><b>${esc(p.full_name)}</b> <span class="muted small" dir="ltr">@${esc(p.username)}</span><div class="small muted">${esc(p.subject || 'بدون مادة')}</div></div>
       <div class="row"><button class="btn ok sm" data-act="pf-status" data-id="${esc(p.id)}" data-st="active">تفعيل</button><button class="btn sm" data-act="pf-status" data-id="${esc(p.id)}" data-st="disabled">رفض</button></div></div></li>`).join('')}</ul></section>` : ''}
     <section class="card"><div class="scroll"><table class="stack"><thead><tr><th>الاسم</th><th>المادة</th><th>الصلاحية</th><th>الحصص</th><th>الحالة</th><th></th></tr></thead><tbody>
-      ${rest.map(p => { const locked = p.role === 'admin' && !isAdmin(); return `<tr><td data-l="الاسم"><b>${esc(p.full_name)}</b><div class="small muted" dir="ltr" style="text-align:end">@${esc(p.username)}</div></td>
+      ${rest.map(p => { const locked = p.role === 'admin' && !isAdmin(), noPass = !isAdmin() && U.MANAGER_ROLES.includes(p.role); return `<tr><td data-l="الاسم"><b>${esc(p.full_name)}</b><div class="small muted" dir="ltr" style="text-align:end">@${esc(p.username)}</div></td>
         <td data-l="المادة">${esc(p.subject || '—')}</td>
         <td data-l="الصلاحية">${locked || p.id === S.me.id ? esc(U.ROLE_LABEL[p.role]) : `<select data-live="pf-role" data-id="${esc(p.id)}" aria-label="صلاحية ${esc(p.full_name)}" style="min-width:130px">${roles.map(r => `<option value="${r}" ${r === p.role ? 'selected' : ''}>${U.ROLE_LABEL[r]}</option>`).join('')}</select>`}</td>
         <td data-l="الحصص" class="num">${arNum(tt.filter(c => c.teacher_id === p.id).length)}</td>
         <td data-l="الحالة">${badge(p.status === 'active' ? 'b-ok' : 'b-bad', U.STATUS_LABEL[p.status])}</td>
-        <td data-l="">${p.id === S.me.id || locked ? '' : `<div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="pf-pass" data-id="${esc(p.id)}">كلمة مرور</button><button class="btn sm ghost" data-act="pf-status" data-id="${esc(p.id)}" data-st="${p.status === 'active' ? 'disabled' : 'active'}">${p.status === 'active' ? 'إيقاف' : 'تفعيل'}</button></div>`}</td></tr>`; }).join('')}
+        <td data-l="">${p.id === S.me.id || locked ? '' : `<div class="row" style="flex-wrap:nowrap">${noPass ? '' : `<button class="btn sm" data-act="pf-pass" data-id="${esc(p.id)}">كلمة مرور</button>`}<button class="btn sm ghost" data-act="pf-status" data-id="${esc(p.id)}" data-st="${p.status === 'active' ? 'disabled' : 'active'}">${p.status === 'active' ? 'إيقاف' : 'تفعيل'}</button></div>`}</td></tr>`; }).join('')}
     </tbody></table></div>
     <p class="hint">المعلم ينشئ حسابه من صفحة الدخول، ثم تفعّله الإدارة هنا. إذا نسي كلمة المرور، اضغط "كلمة مرور" وأعطه كلمة جديدة.</p></section>
   </div>`;

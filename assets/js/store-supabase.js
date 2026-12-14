@@ -100,10 +100,13 @@ export function createSupabaseStore(cfg) {
     cancelLeave: async id => ok(await sb.from('leave_requests').delete().eq('id', id)),
     async decideLeave(id, approve, note) {
       const me = (await sb.auth.getUser()).data.user?.id;
-      return ok(await sb.from('leave_requests').update({
+      // فقط الطلب المعلّق: لا يُقلب قرار سابق (مدير آخر حسمه، أو صفحة قديمة مفتوحة)
+      const rows = ok(await sb.from('leave_requests').update({
         status: approve ? 'approved' : 'rejected', decision_note: note || '',
         decided_by: me, decided_at: new Date().toISOString()
-      }).eq('id', id));
+      }).eq('id', id).eq('status', 'pending').select('id'));
+      if (!rows?.length) throw new Error('هذا الطلب حُسم من قبل');
+      return rows;
     },
 
     async pushKey() {

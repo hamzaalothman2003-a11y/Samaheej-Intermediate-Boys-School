@@ -74,3 +74,20 @@ test('حصص المستأذن الموافق عليه تحتاج تأمينًا'
 test('لا تأمين في عطلة نهاية الأسبوع', () => {
   assert.equal(needsFor('2026-12-04', base()).length, 0);
 });
+
+test('تكليف لمعلم حُذف حسابه لا يُعد تأمينًا: الحصة تعود بلا تأمين', () => {
+  const ctx = base();
+  ctx.coverage.push({ day, period: 1, absent_teacher_id: 'absent', covering_teacher_id: null, status: 'assigned' });
+  const [need] = needsFor(day, ctx);
+  assert.equal(need.current, null);
+  assert.equal(autoPlan(day, ctx).plan.length, 2);
+});
+
+test('أسباب الترشيح بصيغة العدد الصحيحة', () => {
+  const ctx = base(), [need] = needsFor(day, ctx);
+  const why = Object.fromEntries(candidates(need, ctx).map(c => [c.profile.id, c.why.join(' · ')]));
+  assert.match(why.light, /^لا تأمين هذا الفصل/);
+  assert.match(why.science, /^تأمين واحد هذا الفصل/);
+  assert.match(why.heavy, /^تأمينان هذا الفصل/);
+  assert.match(why.light, /٠ حصة اليوم$/);
+});

@@ -6,7 +6,7 @@
  * تحاكي قاعدة البيانات الحقيقية: نفس الدوال، ونفس قواعد الصلاحيات المهمة،
  * حتى تُجرَّب كل الشاشات قبل ربط Supabase. أسماء المعلمين هنا أمثلة فقط.
  */
-import { bhParts, isSchoolDay, nextSchoolDay, addDays, weekday, toMin, MANAGER_ROLES } from './util.js';
+import { bhParts, isSchoolDay, nextSchoolDay, addDays, weekday, toMin, MANAGER_ROLES } from './util.js?v=1.8';
 
 const KEY = 'samaheej-demo-v1';
 const DEFAULT_SETTINGS = {
@@ -151,13 +151,22 @@ export function createDemoStore() {
       const isMgr = u && MANAGER_ROLES.includes(u.role) && u.status === 'active';
       if (!isMgr && pid !== u?.id) fail('غير مسموح');
       if (!isMgr) { delete patch.role; delete patch.status; }
-      if (isMgr && u.role !== 'admin' && (patch.role === 'admin' || (t.role === 'admin' && patch.role))) fail('تغيير صلاحية مدير النظام لمدير النظام فقط');
+      delete patch.username; delete patch.id;
+      if (isMgr && u.role !== 'admin') {
+        if (patch.role === 'admin' || (t.role === 'admin' && patch.role)) fail('تغيير صلاحية مدير النظام لمدير النظام فقط');
+        if (t.role === 'admin') fail('حساب مدير النظام يعدّله مدير النظام فقط');
+        if (t.id === u.id && ((patch.role && patch.role !== t.role) || (patch.status && patch.status !== t.status))) fail('لا يمكنك تغيير صلاحيتك أو حالة حسابك بنفسك');
+      }
+      const next = { ...t, ...patch };
+      if (t.role === 'admin' && t.status === 'active' && (next.role !== 'admin' || next.status !== 'active')
+        && !db.profiles.some(p => p.id !== t.id && p.role === 'admin' && p.status === 'active')) fail('هذا هو مدير النظام الوحيد. عيّن مديرًا آخر للنظام أولًا');
       Object.assign(t, patch); return done(strip(t));
     },
     async setPassword(pid, pw) {
       mgr(); const t = db.profiles.find(p => p.id === pid) || fail('غير موجود');
       if (String(pw).length < 8) fail('كلمة المرور ٨ أحرف على الأقل');
       if (t.role === 'admin' && me().role !== 'admin') fail('كلمة مرور مدير النظام يغيّرها بنفسه');
+      if (['deputy', 'principal'].includes(t.role) && t.id !== me().id && me().role !== 'admin') fail('كلمة مرور الإداريين يعيّنها مدير النظام');
       t.password = pw; save();
     },
     async pushKey() { fail('التنبيهات تعمل في الموقع الحقيقي فقط، وليس في النسخة التجريبية'); },
@@ -275,6 +284,7 @@ export function createDemoStore() {
     },
     async decideLeave(lid, approve, note) {
       const u = mgr(), l = db.leaves.find(x => x.id === lid) || fail('غير موجود');
+      if (l.status !== 'pending') fail('هذا الطلب حُسم من قبل');
       Object.assign(l, { status: approve ? 'approved' : 'rejected', decision_note: note || '', decided_by: u.id, decided_at: new Date().toISOString() }); save();
     },
 

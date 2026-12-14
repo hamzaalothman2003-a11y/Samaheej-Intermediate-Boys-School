@@ -217,4 +217,42 @@ do $$ begin
 end $$;
 reset role;
 
+-- حماية الحسابات (1.3.1): المدير المساعد لا يمس حساب مدير النظام، ولا يغيّر صلاحيته بنفسه،
+-- ولا يعيّن كلمة مرور إداري آخر؛ اسم المستخدم ثابت؛ ومدير النظام الوحيد لا يُنزل نفسه
+insert into auth.users (id, email, raw_user_meta_data) values
+ ('00000000-0000-0000-0000-000000000004','zain@samaheej.local','{"full_name":"أ. أحمد زين","username":"ahmed.zain"}');
+update profiles set status = 'active', role = 'principal' where username = 'ahmed.zain';
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000003');
+do $$ begin
+  begin update profiles set status = 'disabled' where username = 'hamza'; raise exception 'deputy disabled admin';
+  exception when others then if sqlerrm like '%deputy disabled%' then raise; end if; end;
+  begin update profiles set full_name = 'اسم آخر' where username = 'hamza'; raise exception 'deputy renamed admin';
+  exception when others then if sqlerrm like '%deputy renamed%' then raise; end if; end;
+  begin update profiles set role = 'principal' where id = auth.uid(); raise exception 'deputy promoted self';
+  exception when others then if sqlerrm like '%promoted self%' then raise; end if; end;
+  begin perform admin_set_password('00000000-0000-0000-0000-000000000004', 'takeover123'); raise exception 'deputy reset principal password';
+  exception when others then if sqlerrm like '%reset principal%' then raise; end if; end;
+  update profiles set username = 'renamed' where username = 'ali';
+  update profiles set full_name = 'علي حسن محمد' where username = 'ali';
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000001');
+do $$ begin
+  begin update profiles set role = 'teacher' where id = auth.uid(); raise exception 'last admin demoted';
+  exception when others then if sqlerrm like '%last admin%' then raise; end if; end;
+  begin update profiles set status = 'disabled' where id = auth.uid(); raise exception 'last admin disabled';
+  exception when others then if sqlerrm like '%last admin%' then raise; end if; end;
+end $$;
+select admin_set_password('00000000-0000-0000-0000-000000000004', 'newpass123');
+update profiles set role = 'admin' where username = 'ahmed.zain';
+update profiles set role = 'teacher' where id = auth.uid();
+reset role;
+do $$ begin
+  assert (select role from profiles where username = 'hamza') = 'teacher', 'admin steps down when another admin exists';
+  assert (select status from profiles where username = 'hamza') = 'active', 'admin not disabled by deputy';
+  assert exists (select 1 from profiles where username = 'ali' and full_name = 'علي حسن محمد'), 'deputy edits teacher';
+  assert not exists (select 1 from profiles where username = 'renamed'), 'username is fixed';
+  assert (select role from profiles where username = 'husam') = 'deputy', 'deputy role unchanged';
+end $$;
+
 select 'ALL RLS TESTS PASSED' as result;
