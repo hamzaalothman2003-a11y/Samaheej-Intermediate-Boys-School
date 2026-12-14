@@ -192,13 +192,29 @@ create trigger on_auth_user_created after insert on auth.users
   for each row execute function public.handle_new_user();
 
 -- المعلم يعدّل اسمه ومادته فقط؛ الدور والحالة للإدارة
+-- اسم المستخدم لا يتغير لأحد (منه يُبنى بريد الدخول، فتغييره يمنع صاحبه من الدخول)
+-- المدير المساعد ومدير المدرسة: لا يعدّلان حساب مدير النظام، ولا صلاحيتهما أو حالتهما بنفسيهما
+-- مدير النظام الوحيد لا يُنزل نفسه أو يوقف حسابه، حتى لا يبقى النظام بلا مدير
 create or replace function public.guard_profile() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
+  new.id := old.id; new.username := old.username; new.created_at := old.created_at;
   if not is_manager() then
-    new.role := old.role; new.status := old.status; new.username := old.username;
-  elsif not is_admin() and (new.role = 'admin' or old.role = 'admin') and new.role <> old.role then
-    raise exception 'تغيير صلاحية مدير النظام لمدير النظام فقط';
+    new.role := old.role; new.status := old.status;
+  elsif not is_admin() then
+    if (new.role = 'admin' or old.role = 'admin') and new.role <> old.role then
+      raise exception 'تغيير صلاحية مدير النظام لمدير النظام فقط';
+    end if;
+    if old.role = 'admin' and (new.status <> old.status or new.full_name <> old.full_name or new.subject is distinct from old.subject) then
+      raise exception 'حساب مدير النظام يعدّله مدير النظام فقط';
+    end if;
+    if old.id = auth.uid() and (new.role <> old.role or new.status <> old.status) then
+      raise exception 'لا يمكنك تغيير صلاحيتك أو حالة حسابك بنفسك';
+    end if;
+  end if;
+  if old.role = 'admin' and old.status = 'active' and (new.role <> 'admin' or new.status <> 'active')
+     and not exists (select 1 from profiles where role = 'admin' and status = 'active' and id <> old.id) then
+    raise exception 'هذا هو مدير النظام الوحيد. عيّن مديرًا آخر للنظام أولًا';
   end if;
   return new;
 end $$;
@@ -303,6 +319,10 @@ begin
   if char_length(coalesce(p_password,'')) < 8 then raise exception 'كلمة المرور ٨ أحرف على الأقل'; end if;
   if exists (select 1 from profiles where id = p_user and role = 'admin') and not is_admin() then
     raise exception 'كلمة مرور مدير النظام يغيّرها بنفسه';
+  end if;
+  -- كلمة مرور أحد الإداريين يعيّنها مدير النظام فقط (حتى لا يدخل إداري بحساب إداري آخر)
+  if exists (select 1 from profiles where id = p_user and role in ('deputy','principal') and id <> auth.uid()) and not is_admin() then
+    raise exception 'كلمة مرور الإداريين يعيّنها مدير النظام';
   end if;
   update auth.users set encrypted_password = extensions.crypt(p_password, extensions.gen_salt('bf')),
                         updated_at = now()

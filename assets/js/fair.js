@@ -10,10 +10,11 @@
  *   ٤. الأقل حصصًا في ذلك اليوم
  * ولا يُرشَّح من عنده حصة، أو غائب، أو مستأذن، أو بلغ الحد اليومي، أو اعتذر عن نفس الحصة.
  */
-import { weekday, periodsInRange, ABS_KIND, arNum } from './util.js';
+import { weekday, periodsInRange, ABS_KIND, arNum, plural } from './util.js?v=1.8';
 
 const COVERING_ROLES = ['teacher', 'admin'];
-const live = c => c.status !== 'declined';
+// تكليف قائم: لم يُعتذر عنه، وما زال له معلم (حذف حساب المؤمّن يترك الحصة بلا تأمين)
+const live = c => c.status !== 'declined' && !!c.covering_teacher_id;
 
 /** الغائبون في يوم معين: غياب مبلّغ عنه أو مسجل من الإدارة */
 export function absentOn(day, { absences, attendance }) {
@@ -98,11 +99,11 @@ export function candidates(need, ctx, counts = tally(ctx)) {
     const sameSubject = !!(p.subject && need.subject && need.subject.includes(p.subject));
     const knowsClass = teachesClass.has(p.id);
     const term = counts.get(p.id)?.term || 0;
-    const why = [`${arNum(term)} تأمين هذا الفصل`];
-    if (today) why.push(`${arNum(today)} اليوم`);
+    const why = [`${term ? plural(term, 'تأمين واحد', 'تأمينان', 'تأمينات', 'تأمينًا') : 'لا تأمين'} هذا الفصل`];
+    if (today) why.push(`${plural(today, 'تأمين واحد', 'تأمينان', 'تأمينات', 'تأمينًا')} اليوم`);
     if (sameSubject) why.push('نفس المادة');
     else if (knowsClass) why.push('يدرّس هذا الصف');
-    why.push(`${arNum(lessons.get(p.id) || 0)} حصص اليوم`);
+    why.push(`${plural(lessons.get(p.id) || 0, 'حصة واحدة', 'حصتان', 'حصص', 'حصة')} اليوم`);
     list.push({ profile: p, term, today, sameSubject, knowsClass, lessons: lessons.get(p.id) || 0, why });
   }
   list.sort((a, b) =>
